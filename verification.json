@@ -1,0 +1,42 @@
+{
+  "deployed": false,
+  "database_changed": false,
+  "files": [
+    {
+      "path": "app/Http/Controllers/Api/AuthController.php",
+      "sha256": "22953c56f9d992262b3213a2483b52bc86f4472238c6d72ad569c058ae29dcb9"
+    },
+    {
+      "path": "app/Http/Controllers/Admin/UserController.php",
+      "sha256": "8a38d238721420f3e6de7d63efaadd2e307a4724e06e23c5d7f5eed1dadd1ec2"
+    },
+    {
+      "path": "app/Services/DownlineSkillCountService.php",
+      "sha256": "78eb30452d04549c6f8b3e1f3160528a8696239faab79ebfcebcdbe3bfa55260"
+    },
+    {
+      "path": "app/Services/UserStatusService.php",
+      "sha256": "dbb5a9d3c34aef5d0f2d65f16d45f998971eef38fd01dc7022024684869befc0"
+    },
+    {
+      "path": "resources/views/admin/user/index.blade.php",
+      "sha256": "2ec819260e88a66c45745884056f4798178892932d6c54387ccc00501dc38e8c"
+    },
+    {
+      "path": "database/migrations/2026_10_02_000001_create_user_upline_transfers_table.php",
+      "sha256": "5e68f5998c25ea5ed5f15b7e57e00be2c0d97454973a60b9d3643630a6862e86"
+    },
+    {
+      "path": "routes/api.php",
+      "sha256": "e8537187044d7d5ab68cdac0b7f941c93a6b95b9ea22fdb932dbbc36e4a01c30"
+    }
+  ],
+  "tests": {
+    "passed": 22,
+    "assertions": 267
+  },
+  "inactive_users_visible_in_admin": true,
+  "chain_results_active_only": true,
+  "reassign_to_nearest_active_upline": true,
+  "local_mariadb": "stopped; restored data not modified"
+}

@@ -1,0 +1,63 @@
+#menu-btn{
+    display:none;
+}
+
+@media screen and (max-width:1200px) {
+
+    #menu-btn{
+        display:flex;
+    }
+    .side-bar{
+        padding: 26px 8px;
+    padding-top: 50px;
+    }
+    .side-bar button{
+        margin-left: -1px;
+    margin-top: -51px;
+    }
+    .mobile-menu nav ul li{
+        margin:10px 0;
+    }
+}
+
+@media screen and (max-width:991px) {
+    .home-baner-2-search{
+        width:100%;
+    }
+}
+@media screen and (max-width:768px) {}
+@media screen and (max-width:567px) {
+    .home-search-secondry-box{
+        padding:0 20px;
+    }
+    .home-baner-2-search h1 {
+    font-size: 35px;
+    margin-bottom: 5px;
+}
+.home-baner-2-search p {
+    font-size: 16px;
+    line-height: 24px;
+}
+.home-baner-search input{
+    width:100%;
+}
+.home-baner-2-search .home-baner-search{
+    flex-direction:column;
+}
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
