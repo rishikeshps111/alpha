@@ -1,0 +1,236 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\LuckyDrawGame;
+use App\Models\LuckyDrawParticipant;
+use App\Models\LuckyDrawSchedule;
+use App\Models\Admin;
+use App\Models\User;
+use App\Services\LuckyDrawFinalizer;
+use App\Services\LuckyDrawWheel;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class LuckyDrawFinalizerTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Schema::create('users', function (Blueprint $table) {
+            $table->id(); $table->string('name'); $table->string('distributor_id')->nullable(); $table->timestamps();
+        });
+        Schema::create('admins', function (Blueprint $table) {
+            $table->id(); $table->string('name'); $table->string('email'); $table->string('password'); $table->timestamps();
+        });
+        Schema::create('lucky_draw_games', function (Blueprint $table) {
+            $table->id(); $table->string('name'); $table->boolean('is_enabled')->default(true); $table->timestamps();
+        });
+        Schema::create('lucky_draw_schedules', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('game_id'); $table->date('draw_date'); $table->time('draw_time');
+            $table->string('status')->default('pending'); $table->unsignedBigInteger('winner_participant_id')->nullable();
+            $table->json('wheel_segments')->nullable(); $table->unsignedInteger('winning_segment_index')->nullable();
+            $table->decimal('stop_angle_degrees', 8, 4)->nullable(); $table->timestamp('finalized_at')->nullable(); $table->timestamps();
+        });
+        Schema::create('lucky_draw_participants', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('schedule_id'); $table->unsignedBigInteger('user_id');
+            $table->string('file_path'); $table->string('original_filename'); $table->string('status');
+            $table->foreignId('reviewed_by')->nullable()->constrained('admins'); $table->timestamp('reviewed_at')->nullable(); $table->timestamps();
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+        Schema::dropIfExists('lucky_draw_participants'); Schema::dropIfExists('lucky_draw_schedules');
+        Schema::dropIfExists('lucky_draw_games'); Schema::dropIfExists('admins'); Schema::dropIfExists('users');
+        parent::tearDown();
+    }
+
+    public function test_due_draw_uses_only_approved_entries_and_keeps_its_result(): void
+    {
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        foreach (['approved', 'rejected', 'approved'] as $index => $status) {
+            $userId = \DB::table('users')->insertGetId(['name' => 'User '.$index, 'distributor_id' => 'D'.$index]);
+            LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'proof.png', 'original_filename' => 'proof.png', 'status' => $status]);
+        }
+        $finalizer = app(LuckyDrawFinalizer::class);
+        $drawTime = CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Kolkata');
+        $at = $drawTime->addMinute();
+        $result = $finalizer->finalize($draw->id, $at);
+        $this->assertSame('completed', $result->status);
+        $this->assertSame([1, 3], array_column($result->wheel_segments, 'participant_id'));
+        $expectedAngle = app(LuckyDrawWheel::class)->angleAt($draw, $drawTime);
+        $expectedIndex = app(LuckyDrawWheel::class)->indexAtArrow($expectedAngle, 2);
+        $this->assertSame($expectedIndex, $result->winning_segment_index);
+        $this->assertSame($result->wheel_segments[$result->winning_segment_index]['participant_id'], $result->winner_participant_id);
+        $this->assertEqualsWithDelta($expectedAngle, $result->stop_angle_degrees, 0.001);
+        $again = $finalizer->finalize($draw->id, $at->addMinute());
+        $this->assertSame($result->winner_participant_id, $again->winner_participant_id);
+        $this->assertSame($result->wheel_segments, $again->wheel_segments);
+    }
+
+    public function test_due_draw_without_approved_entries_closes_without_winner(): void
+    {
+        $game = LuckyDrawGame::create(['name' => '300 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $result = app(LuckyDrawFinalizer::class)->finalize($draw->id, CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Kolkata'));
+        $this->assertSame('closed_no_winner', $result->status);
+        $this->assertSame([], $result->wheel_segments);
+        $this->assertNull($result->winner_participant_id);
+        $this->assertNull($result->winning_segment_index);
+    }
+
+    public function test_draw_before_scheduled_time_does_not_finalize(): void
+    {
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $result = app(LuckyDrawFinalizer::class)->finalize($draw->id, CarbonImmutable::parse('2026-12-10 09:59:59', 'Asia/Kolkata'));
+        $this->assertSame('pending', $result->status);
+        $this->assertNull($result->finalized_at);
+    }
+
+    public function test_date_lookup_returns_404_when_no_draws_exist(): void
+    {
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $this->getJson('/api/lucky-draws?date=2026-12-10')
+            ->assertNotFound()->assertJsonPath('status', false)->assertJsonPath('message', 'No lucky draws')
+            ->assertJsonPath('date', '2026-12-10')->assertJsonCount(0, 'data');
+    }
+
+    public function test_date_lookup_returns_404_when_selected_game_has_no_draw(): void
+    {
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+
+        $this->getJson('/api/lucky-draws?date=2026-12-10&game_id=999')
+            ->assertNotFound()->assertJsonPath('message', 'No lucky draws')->assertJsonCount(0, 'data');
+    }
+
+    public function test_entry_uses_authenticated_user_and_rejects_second_entry(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
+        Storage::fake('local');
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+
+        $this->postJson('/api/lucky-draws/'.$draw->id.'/entries', ['file' => UploadedFile::fake()->image('proof.png'), 'user_id' => 999])
+            ->assertCreated()->assertJsonPath('data.user_id', $userId)->assertJsonPath('data.approval_status', 'pending');
+        $entry = LuckyDrawParticipant::firstOrFail();
+        Storage::disk('local')->assertExists($entry->file_path);
+        $this->postJson('/api/lucky-draws/'.$draw->id.'/entries', ['file' => UploadedFile::fake()->image('again.png')])
+            ->assertUnprocessable()->assertJsonValidationErrors('draw');
+        $this->assertSame(1, LuckyDrawParticipant::count());
+    }
+
+    public function test_entry_at_draw_time_is_rejected(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Kolkata'));
+        Storage::fake('local');
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+
+        $this->postJson('/api/lucky-draws/'.$draw->id.'/entries', ['file' => UploadedFile::fake()->image('proof.png')])
+            ->assertUnprocessable()->assertJsonValidationErrors('draw');
+        $this->assertSame(0, LuckyDrawParticipant::count());
+    }
+
+    public function test_admin_can_approve_pending_entry_before_draw_time(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:59:59', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        $entry = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'proof.png', 'original_filename' => 'proof.png', 'status' => 'pending']);
+
+        $this->patchJson('/admin/lucky-draw/'.$draw->id.'/participants/'.$entry->id, ['status' => 'approved'])
+            ->assertOk();
+        $this->assertSame('approved', $entry->fresh()->status);
+        $this->assertSame($adminId, $entry->fresh()->reviewed_by);
+        $this->assertNotNull($entry->fresh()->reviewed_at);
+    }
+
+    public function test_admin_cannot_approve_entry_at_draw_time(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        $entry = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'proof.png', 'original_filename' => 'proof.png', 'status' => 'pending']);
+
+        $this->patchJson('/admin/lucky-draw/'.$draw->id.'/participants/'.$entry->id, ['status' => 'approved'])
+            ->assertUnprocessable();
+        $this->assertSame('pending', $entry->fresh()->status);
+    }
+
+    public function test_wheel_api_returns_saved_winner_and_stop_angle(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Kolkata'));
+        $userId = \DB::table('users')->insertGetId(['name' => 'Winner', 'distributor_id' => 'D100']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'proof.png', 'original_filename' => 'proof.png', 'status' => 'approved']);
+
+        $expectedAngle = app(LuckyDrawWheel::class)->angleAt($draw, $draw->scheduledAt());
+        $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
+            ->assertJsonPath('data.status', 'completed')->assertJsonPath('data.winner.user_id', $userId)
+            ->assertJsonPath('data.winning_segment_index', 0)->assertJsonPath('data.stop_angle_degrees', $expectedAngle)
+            ->assertJsonCount(1, 'data.segments');
+    }
+
+    public function test_pending_wheel_returns_current_angle_and_only_approved_users(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
+        $viewerId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($viewerId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        foreach (['approved', 'pending', 'rejected'] as $index => $status) {
+            $userId = \DB::table('users')->insertGetId(['name' => 'User '.$index]);
+            LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'proof.png', 'original_filename' => 'proof.png', 'status' => $status]);
+        }
+
+        $expectedAngle = app(LuckyDrawWheel::class)->angleAt($draw, CarbonImmutable::now('Asia/Kolkata'));
+        $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
+            ->assertJsonPath('data.status', 'pending')->assertJsonPath('data.current_angle_degrees', $expectedAngle)
+            ->assertJsonPath('data.rotation_speed_degrees_per_second', 73)
+            ->assertJsonPath('data.server_now', '2026-12-10T09:00:00.000+05:30')
+            ->assertJsonPath('data.segments.0.participant_id', 1)->assertJsonCount(1, 'data.segments')
+            ->assertJsonPath('data.winner', null);
+
+        LuckyDrawParticipant::findOrFail(2)->update(['status' => 'approved']);
+        $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
+            ->assertJsonPath('data.segments.1.participant_id', 2)->assertJsonCount(2, 'data.segments');
+    }
+
+    public function test_wheel_angle_advances_consistently_and_arrow_mapping_handles_sector_edges(): void
+    {
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $wheel = app(LuckyDrawWheel::class);
+        $start = CarbonImmutable::instance($draw->created_at);
+        $first = $wheel->angleAt($draw, $start);
+        $second = $wheel->angleAt($draw, $start->addSecond());
+        $this->assertEqualsWithDelta(fmod($first + 73, 360), $second, 0.001);
+        $this->assertSame(0, $wheel->indexAtArrow(44.9, 4));
+        $this->assertSame(3, $wheel->indexAtArrow(45.1, 4));
+        $this->assertSame(null, $wheel->indexAtArrow(0, 0));
+    }
+}

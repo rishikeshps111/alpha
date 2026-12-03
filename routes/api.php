@@ -59,6 +59,11 @@ Route::prefix('registration-app')->middleware(\App\Http\Middleware\RegistrationG
 
     
 Route::middleware('api.auth')->group(function () {
+    Route::get('/lucky-draws/games', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'games']);
+    Route::get('/lucky-draws', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'index']);
+    Route::get('/lucky-draws/{schedule}', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'show']);
+    Route::post('/lucky-draws/{schedule}/entries', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'enter']);
+    Route::get('/lucky-draws/{schedule}/wheel', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'wheel']);
 
     Route::put('/devices/current', [\App\Http\Controllers\Api\DeviceController::class, 'update']);
     Route::get('/independent-alarms', fn (Request $request, \App\Services\AppTimingService $timing) => response()->json(['status' => true, 'timezone' => 'Asia/Kolkata', 'data' => $timing->alarms($request->user())]));

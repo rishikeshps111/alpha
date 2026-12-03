@@ -153,6 +153,19 @@ Route::prefix('admin')->group(function () {
         Route::get('/daily-levels/{dailyLevel}/edit', [\App\Http\Controllers\Admin\DailyLevelController::class, 'edit'])->name('daily-levels.edit');
         Route::put('/daily-levels/{dailyLevel}', [\App\Http\Controllers\Admin\DailyLevelController::class, 'update'])->name('daily-levels.update');
         Route::get('/dashboard', [AuthController::class, 'dashboard'])->name('dashboard');
+        Route::get('/lucky-draw/settings', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'settings'])->name('lucky-draw.settings');
+        Route::post('/lucky-draw/settings', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'storeGame'])->name('lucky-draw.games.store');
+        Route::get('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'showGame'])->name('lucky-draw.games.show');
+        Route::put('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'updateGame'])->name('lucky-draw.games.update');
+        Route::delete('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'destroyGame'])->name('lucky-draw.games.destroy');
+        Route::get('/lucky-draw', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'index'])->name('lucky-draw.index');
+        Route::post('/lucky-draw', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'store'])->name('lucky-draw.store');
+        Route::get('/lucky-draw/{schedule}/participants', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'participants'])->name('lucky-draw.participants');
+        Route::patch('/lucky-draw/{schedule}/participants/{participant}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'reviewParticipant'])->name('lucky-draw.participants.review');
+        Route::get('/lucky-draw/{schedule}/participants/{participant}/file', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'participantFile'])->name('lucky-draw.participants.file');
+        Route::get('/lucky-draw/{schedule}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'show'])->name('lucky-draw.show');
+        Route::put('/lucky-draw/{schedule}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'update'])->name('lucky-draw.update');
+        Route::delete('/lucky-draw/{schedule}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'destroy'])->name('lucky-draw.destroy');
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
         Route::get('/profile', [AuthController::class, 'profile'])->name('profile');

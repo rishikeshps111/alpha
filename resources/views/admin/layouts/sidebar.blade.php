@@ -34,6 +34,16 @@
             </li>
 
             <li class="nav-item">
+              <a class="nav-link {{ request()->routeIs('admin.lucky-draw.*') ? '' : 'collapsed' }}" data-bs-target="#lucky-draw-nav" data-bs-toggle="collapse" href="#">
+                <i class="fa-solid fa-ticket"></i><span>Lucky Draw</span><i class="bi bi-chevron-down ms-auto"></i>
+              </a>
+              <ul id="lucky-draw-nav" class="nav-content collapse sub-menu {{ request()->routeIs('admin.lucky-draw.*') ? 'show' : '' }}" data-bs-parent="#sidebar-nav">
+                <li><a href="{{ route('admin.lucky-draw.settings') }}" class="{{ request()->routeIs('admin.lucky-draw.settings') || request()->routeIs('admin.lucky-draw.games.update') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Lucky Draw Settings</span></a></li>
+                <li><a href="{{ route('admin.lucky-draw.index') }}" class="{{ request()->routeIs('admin.lucky-draw.index', 'admin.lucky-draw.show', 'admin.lucky-draw.participants') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Manage Lucky Draw</span></a></li>
+              </ul>
+            </li>
+
+            <li class="nav-item">
               <a class="nav-link {{ 
                               request()->routeIs('admin.users.index') ||
         request()->routeIs('admin.users.create') ||

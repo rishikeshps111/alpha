@@ -1,0 +1,88 @@
+{
+  "info": {
+    "name": "Alpha Tracking - Lucky Draw App API",
+    "description": "Import into Postman and run Login first. The login script saves the bearer token. Set base_url to the deployed API or your local API before use. Lucky Draw uses Asia/Kolkata time. Admin approval is managed in the web admin panel.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://alphatracking.in/api" },
+    { "key": "token", "value": "" },
+    { "key": "distributor_id", "value": "" },
+    { "key": "password", "value": "" },
+    { "key": "draw_date", "value": "" },
+    { "key": "game_id", "value": "1" },
+    { "key": "draw_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 - Login",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"distributor_id\": \"{{distributor_id}}\",\n  \"password\": \"{{password}}\"\n}" },
+        "url": "{{base_url}}/login",
+        "description": "Uses the existing app login API. Enter distributor_id and password as collection variables; a successful response saves token automatically."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Login succeeds and returns a token', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().token).to.be.a('string').and.not.empty; });",
+        "if (pm.response.code === 200 && pm.response.json().token) pm.collectionVariables.set('token', pm.response.json().token);"
+      ] } }]
+    },
+    {
+      "name": "02 - Enabled Lucky Draw games",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/lucky-draws/games", "description": "Choices for the 200/300 game screen." }
+    },
+    {
+      "name": "03 - Draws today",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/lucky-draws", "description": "Uses today's Asia/Kolkata date. When empty, returns HTTP 404 with data: [] and message: No lucky draws." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Draw lookup returns draws or 404 empty state', function () { pm.expect(pm.response.code).to.be.oneOf([200, 404]); pm.expect(pm.response.json().data).to.be.an('array'); if (pm.response.code === 404) pm.expect(pm.response.json().message).to.eql('No lucky draws'); });",
+        "if (pm.response.code === 200 && pm.response.json().data.length) pm.collectionVariables.set('draw_id', pm.response.json().data[0].id);"
+      ] } }]
+    },
+    {
+      "name": "04 - Try Your Luck by date and game",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": { "raw": "{{base_url}}/lucky-draws?date={{draw_date}}&game_id={{game_id}}", "host": ["{{base_url}}"], "path": ["lucky-draws"], "query": [{ "key": "date", "value": "{{draw_date}}", "description": "YYYY-MM-DD; leave blank for today" }, { "key": "game_id", "value": "{{game_id}}", "description": "Optional; 1 or 2 for seeded games" }] },
+        "description": "Set draw_date to a selected YYYY-MM-DD. Set game_id for the chosen card. The date is interpreted in Asia/Kolkata."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Selected-date lookup returns draws or 404 empty state', function () { pm.expect(pm.response.code).to.be.oneOf([200, 404]); pm.expect(pm.response.json().data).to.be.an('array'); if (pm.response.code === 404) pm.expect(pm.response.json().message).to.eql('No lucky draws'); });",
+        "if (pm.response.code === 200 && pm.response.json().data.length) pm.collectionVariables.set('draw_id', pm.response.json().data[0].id);"
+      ] } }]
+    },
+    {
+      "name": "05 - Draw details and my entry status",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/lucky-draws/{{draw_id}}", "description": "Returns schedule, status, winner when finalized, and this authenticated user's entry_status." }
+    },
+    {
+      "name": "06 - Submit participation image",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "", "description": "Select a JPG or PNG image, at most 5 MB" }] },
+        "url": "{{base_url}}/lucky-draws/{{draw_id}}/entries",
+        "description": "Select a local image in the file field. The API derives user_id from the bearer token. One entry per user per draw; approval is initially pending."
+      }
+    },
+    {
+      "name": "07 - Wheel and winner",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/lucky-draws/{{draw_id}}/wheel", "description": "While pending, poll every few seconds for approved segments, current_angle_degrees, rotation_speed_degrees_per_second, server_now, and draw_at. Animate clockwise from the returned angle and stop at draw_at. The server freezes the wheel at that instant and records the user under the right-side arrow. Completed responses return saved segments, winner, winning_segment_index, and stop_angle_degrees." }
+    },
+    {
+      "name": "08 - Logout",
+      "request": { "method": "POST", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/logout", "description": "Revokes the current bearer token." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Logout succeeds', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql(true); });",
+        "if (pm.response.code === 200 && pm.response.json().status === true) pm.collectionVariables.unset('token');"
+      ] } }]
+    }
+  ]
+}

@@ -131,6 +131,11 @@ Artisan::command('mobile:dispatch-push {--limit=500}', function () {
 // registered devices miss their configured alarm time.
 Schedule::command('mobile:dispatch-push --limit=500')->everyMinute()->withoutOverlapping()->timezone('Asia/Kolkata');
 
+Artisan::command('lucky-draw:finalize-due', function (\App\Services\LuckyDrawFinalizer $finalizer) {
+    $this->info('Finalized '.$finalizer->finalizeDue().' due Lucky Draw(s).');
+})->purpose('Finalize due Lucky Draw wheels and winners.');
+Schedule::command('lucky-draw:finalize-due')->everyMinute()->withoutOverlapping()->timezone('Asia/Kolkata');
+
 Artisan::command('mobile:enable-push {project}', function () {
     try {
         $settings=app(\App\Services\PushActivationService::class)->activate($this->argument('project'));
