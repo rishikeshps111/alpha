@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LuckyDrawGame;
 use App\Models\LuckyDrawParticipant;
 use App\Models\LuckyDrawSchedule;
+use App\Services\LuckyDrawEntrySharing;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -69,11 +70,14 @@ class LuckyDrawController extends Controller
         return view('admin.lucky-draw.index', ['games' => LuckyDrawGame::orderBy('name')->get()]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, LuckyDrawEntrySharing $entrySharing)
     {
-        $schedule = DB::transaction(function () use ($request) {
+        $schedule = DB::transaction(function () use ($request, $entrySharing) {
             LuckyDrawGame::query()->whereKey($request->input('game_id'))->lockForUpdate()->first();
-            return LuckyDrawSchedule::create($this->scheduleData($request));
+            $schedule = LuckyDrawSchedule::create($this->scheduleData($request));
+            $schedule->refresh();
+            $entrySharing->backfillNewSchedule($schedule);
+            return $schedule;
         });
         return response()->json(['message' => 'Lucky Draw schedule added.', 'data' => $schedule], 201);
     }

@@ -38,7 +38,7 @@ class LuckyDrawApiController extends Controller
         }
 
         return response()->json(['status' => true, 'message' => 'Lucky Draws fetched successfully.',
-            'date' => $date, 'timezone' => 'Asia/Kolkata', 'data' => $draws->map(fn ($draw) => $this->drawData($draw, $request))->all()]);
+            'date' => $date, 'timezone' => 'Asia/Kolkata', 'data' => $draws->map(fn ($draw) => $this->drawData($draw, $request, true))->all()]);
     }
 
     public function show(Request $request, LuckyDrawSchedule $schedule): JsonResponse
@@ -55,7 +55,12 @@ class LuckyDrawApiController extends Controller
         $path = null;
         try {
             $participant = DB::transaction(function () use ($request, $schedule, $user, $now, &$path) {
-                $draw = LuckyDrawSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+                LuckyDrawGame::query()->orderBy('id')->lockForUpdate()->get(['id']);
+                $draws = LuckyDrawSchedule::query()->with('game')
+                    ->whereDate('draw_date', $schedule->draw_date->format('Y-m-d'))
+                    ->orderBy('id')->lockForUpdate()->get();
+                $draw = $draws->firstWhere('id', $schedule->id);
+                if (! $draw) abort(404);
                 if (! $draw->game()->where('is_enabled', true)->exists() || $draw->status !== 'pending' || $draw->scheduledAt()->lessThanOrEqualTo($now)) {
                     throw ValidationException::withMessages(['draw' => 'This Lucky Draw is closed for entries.']);
                 }
@@ -64,8 +69,17 @@ class LuckyDrawApiController extends Controller
                 }
                 $path = $request->file('file')->store('lucky-draw/'.$draw->id, 'local');
                 if (! $path) throw ValidationException::withMessages(['file' => 'Unable to save the uploaded file.']);
-                return $draw->participants()->create(['user_id' => $user->id, 'file_path' => $path,
+                $participant = $draw->participants()->create(['user_id' => $user->id, 'file_path' => $path,
                     'original_filename' => $request->file('file')->getClientOriginalName(), 'status' => 'pending']);
+                foreach ($draws as $other) {
+                    if ($other->id === $draw->id || ! $other->game?->is_enabled || $other->status !== 'pending' || $other->scheduledAt()->lessThanOrEqualTo($now)) continue;
+                    $other->participants()->firstOrCreate(['user_id' => $user->id], [
+                        'file_path' => $path,
+                        'original_filename' => $participant->original_filename,
+                        'status' => 'pending',
+                    ]);
+                }
+                return $participant;
             });
         } catch (UniqueConstraintViolationException $e) {
             if ($path) Storage::disk('local')->delete($path);
@@ -85,7 +99,8 @@ class LuckyDrawApiController extends Controller
     {
         $now = CarbonImmutable::now('Asia/Kolkata');
         $schedule = $finalizer->finalize($schedule->id, $now)->load('winner.user');
-        $data = ['schedule_id' => $schedule->id, 'status' => $schedule->status,
+        $data = ['schedule_id' => $schedule->id,
+            'status' => $schedule->status === 'completed' ? 'Lucky Draw Completed' : $schedule->status,
             'draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
             // 'display_draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
             'time_left_seconds' => max(0, $schedule->scheduledAt()->getTimestamp() - $now->getTimestamp()),
@@ -106,7 +121,7 @@ class LuckyDrawApiController extends Controller
         return response()->json(['status' => true, 'data' => $data]);
     }
 
-    private function drawData(LuckyDrawSchedule $schedule, Request $request): array
+    private function drawData(LuckyDrawSchedule $schedule, Request $request, bool $forList = false): array
     {
         $entry = LuckyDrawParticipant::query()->where('schedule_id', $schedule->id)->where('user_id', $request->user()->id)->first();
         $drawAt = $schedule->scheduledAt();
@@ -121,7 +136,7 @@ class LuckyDrawApiController extends Controller
             'draw_at' => $drawAt->toIso8601String(), 'display_draw_at' => $drawAt->format('d M Y h:i a'),
             'time_left_seconds' => $secondsLeft, 'time_left' => $timeLeft,
             'rotation_speed_degrees_per_second' => app(LuckyDrawWheel::class)->speed($schedule),
-            'status' => $schedule->status,
+            'status' => $forList && $schedule->status === 'completed' ? 'Lucky Draw Completed' : $schedule->status,
             'entry_status' => $entry?->status, 'winner' => $this->winnerData($schedule)];
     }
 
