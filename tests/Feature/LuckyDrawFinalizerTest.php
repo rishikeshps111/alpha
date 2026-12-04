@@ -32,6 +32,7 @@ class LuckyDrawFinalizerTest extends TestCase
         });
         Schema::create('lucky_draw_schedules', function (Blueprint $table) {
             $table->id(); $table->unsignedBigInteger('game_id'); $table->date('draw_date'); $table->time('draw_time');
+            $table->decimal('spin_speed_degrees_per_second', 6, 2)->default(73);
             $table->string('status')->default('pending'); $table->unsignedBigInteger('winner_participant_id')->nullable();
             $table->json('wheel_segments')->nullable(); $table->unsignedInteger('winning_segment_index')->nullable();
             $table->decimal('stop_angle_degrees', 8, 4)->nullable(); $table->timestamp('finalized_at')->nullable(); $table->timestamps();
@@ -232,5 +233,88 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertSame(0, $wheel->indexAtArrow(44.9, 4));
         $this->assertSame(3, $wheel->indexAtArrow(45.1, 4));
         $this->assertSame(null, $wheel->indexAtArrow(0, 0));
+    }
+
+    public function test_admin_cannot_create_second_draw_for_same_game_and_date(): void
+    {
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+
+        $this->postJson('/admin/lucky-draw', ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '14:00', 'spin_speed_degrees_per_second' => 73])
+            ->assertUnprocessable()->assertJsonValidationErrors('draw_date');
+        $this->assertSame(1, LuckyDrawSchedule::count());
+        $this->postJson('/admin/lucky-draw', ['game_id' => $game->id, 'draw_date' => '2026-12-11', 'draw_time' => '14:00', 'spin_speed_degrees_per_second' => 73])
+            ->assertCreated();
+        $this->assertSame(2, LuckyDrawSchedule::count());
+        $otherGame = LuckyDrawGame::create(['name' => '300 PV Club']);
+        $this->postJson('/admin/lucky-draw', ['game_id' => $otherGame->id, 'draw_date' => '2026-12-10', 'draw_time' => '14:00', 'spin_speed_degrees_per_second' => 73])
+            ->assertCreated();
+        $this->assertSame(3, LuckyDrawSchedule::count());
+    }
+
+    public function test_admin_can_edit_time_of_legacy_duplicate_without_changing_game_or_date(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $second = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '14:00']);
+
+        $this->putJson('/admin/lucky-draw/'.$second->id, ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '16:00', 'spin_speed_degrees_per_second' => 73])
+            ->assertOk();
+        $this->assertSame('16:00', substr($second->fresh()->draw_time, 0, 5));
+    }
+
+    public function test_draw_detail_returns_display_date_and_time_left(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2034-12-27 00:00:00', 'Asia/Kolkata'));
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2034-12-27', 'draw_time' => '00:30']);
+
+        $this->getJson('/api/lucky-draws/'.$draw->id)->assertOk()
+            ->assertJsonPath('data.display_draw_at', '27 Dec 2034 12:30 am')
+            ->assertJsonPath('data.time_left_seconds', 1800)
+            ->assertJsonPath('data.time_left', '00h 30m 00s')
+            ->assertJsonPath('data.draw_at', '2034-12-27T00:30:00+05:30');
+    }
+
+    public function test_admin_configured_speed_controls_wheel_rotation_and_api(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $this->postJson('/admin/lucky-draw', ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00', 'spin_speed_degrees_per_second' => 120])
+            ->assertCreated();
+        $draw = LuckyDrawSchedule::firstOrFail();
+        $wheel = app(LuckyDrawWheel::class);
+        $start = CarbonImmutable::instance($draw->created_at);
+        $this->assertEqualsWithDelta(fmod($wheel->angleAt($draw, $start) + 120, 360), $wheel->angleAt($draw, $start->addSecond()), 0.001);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail(\DB::table('users')->insertGetId(['name' => 'Viewer'])));
+        $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
+            ->assertJsonPath('data.rotation_speed_degrees_per_second', 120)
+            ->assertJsonPath('data.display_draw_at', '10 Dec 2026 10:00 am');
+
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $this->putJson('/admin/lucky-draw/'.$draw->id, ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00', 'spin_speed_degrees_per_second' => 180])
+            ->assertOk();
+        $this->assertSame('180.00', $draw->fresh()->spin_speed_degrees_per_second);
+        $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
+            ->assertJsonPath('data.rotation_speed_degrees_per_second', 180);
+    }
+
+    public function test_admin_rejects_invalid_wheel_speed(): void
+    {
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $this->postJson('/admin/lucky-draw', ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00', 'spin_speed_degrees_per_second' => 0])
+            ->assertUnprocessable()->assertJsonValidationErrors('spin_speed_degrees_per_second');
+        $this->assertSame(0, LuckyDrawSchedule::count());
     }
 }

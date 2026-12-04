@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class LuckyDrawController extends Controller
 {
@@ -70,7 +71,11 @@ class LuckyDrawController extends Controller
 
     public function store(Request $request)
     {
-        return response()->json(['message' => 'Lucky Draw schedule added.', 'data' => LuckyDrawSchedule::create($this->scheduleData($request))], 201);
+        $schedule = DB::transaction(function () use ($request) {
+            LuckyDrawGame::query()->whereKey($request->input('game_id'))->lockForUpdate()->first();
+            return LuckyDrawSchedule::create($this->scheduleData($request));
+        });
+        return response()->json(['message' => 'Lucky Draw schedule added.', 'data' => $schedule], 201);
     }
 
     public function show(LuckyDrawSchedule $schedule)
@@ -78,6 +83,7 @@ class LuckyDrawController extends Controller
         $schedule->load(['game', 'winner.user', 'participants.user']);
         return response()->json(['data' => ['id' => $schedule->id, 'game_id' => $schedule->game_id, 'game_name' => $schedule->game?->name,
             'draw_date' => $schedule->draw_date->format('Y-m-d'), 'draw_time' => substr($schedule->draw_time, 0, 5),
+            'spin_speed_degrees_per_second' => (float) $schedule->spin_speed_degrees_per_second,
             'status' => $schedule->status, 'winner' => $schedule->winner?->user?->name,
             'participants' => $schedule->participants->map(fn ($participant) => [
                 'name' => $participant->user?->name, 'status' => $participant->status,
@@ -130,9 +136,15 @@ class LuckyDrawController extends Controller
 
     public function update(Request $request, LuckyDrawSchedule $schedule)
     {
-        if ($schedule->status !== 'pending' || $schedule->scheduledAt()->lessThanOrEqualTo(CarbonImmutable::now('Asia/Kolkata'))) return response()->json(['message' => 'This Lucky Draw can no longer be edited.'], 422);
-        $schedule->update($this->scheduleData($request, $schedule));
-        return response()->json(['message' => 'Lucky Draw schedule updated.', 'data' => $schedule]);
+        $error = DB::transaction(function () use ($request, $schedule) {
+            LuckyDrawGame::query()->whereKey($request->input('game_id'))->lockForUpdate()->first();
+            $locked = LuckyDrawSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+            if ($locked->status !== 'pending' || $locked->scheduledAt()->lessThanOrEqualTo(CarbonImmutable::now('Asia/Kolkata'))) return 'This Lucky Draw can no longer be edited.';
+            $locked->update($this->scheduleData($request, $locked));
+            return null;
+        });
+        if ($error) return response()->json(['message' => $error], 422);
+        return response()->json(['message' => 'Lucky Draw schedule updated.', 'data' => $schedule->refresh()]);
     }
 
     public function destroy(LuckyDrawSchedule $schedule)
@@ -149,13 +161,21 @@ class LuckyDrawController extends Controller
 
     private function scheduleData(Request $request, ?LuckyDrawSchedule $schedule = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'game_id' => ['required', 'integer', Rule::exists('lucky_draw_games', 'id')->where(function ($query) use ($schedule) {
                 $query->where('is_enabled', true);
                 if ($schedule?->game_id) $query->orWhere('id', $schedule->game_id);
             })],
             'draw_date' => ['required', 'date_format:Y-m-d'],
             'draw_time' => ['required', 'date_format:H:i'],
+            'spin_speed_degrees_per_second' => ['required', 'numeric', 'between:1,360'],
         ]);
+        $samePair = $schedule
+            && (int) $schedule->game_id === (int) $data['game_id']
+            && $schedule->draw_date->format('Y-m-d') === $data['draw_date'];
+        if (! $samePair && LuckyDrawSchedule::query()->where('game_id', $data['game_id'])->whereDate('draw_date', $data['draw_date'])->exists()) {
+            throw ValidationException::withMessages(['draw_date' => 'A Lucky Draw for this game is already scheduled on this date.']);
+        }
+        return $data;
     }
 }

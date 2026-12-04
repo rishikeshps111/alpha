@@ -86,9 +86,12 @@ class LuckyDrawApiController extends Controller
         $now = CarbonImmutable::now('Asia/Kolkata');
         $schedule = $finalizer->finalize($schedule->id, $now)->load('winner.user');
         $data = ['schedule_id' => $schedule->id, 'status' => $schedule->status,
-            'draw_at' => $schedule->scheduledAt()->toIso8601String(), 'server_now' => $now->format('Y-m-d\TH:i:s.vP'),
+            'draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
+            // 'display_draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
+            'time_left_seconds' => max(0, $schedule->scheduledAt()->getTimestamp() - $now->getTimestamp()),
+            'server_now' => $now->format('Y-m-d\TH:i:s.vP'),
             'timezone' => 'Asia/Kolkata',
-            'rotation_speed_degrees_per_second' => LuckyDrawWheel::SPEED_DEGREES_PER_SECOND,
+            'rotation_speed_degrees_per_second' => $wheel->speed($schedule),
             'angle_convention' => 'Degrees clockwise; segment 0 starts centered at the right-side arrow.'];
         if ($schedule->status === 'pending') {
             $data += ['segments' => $wheel->segments($schedule), 'current_angle_degrees' => $wheel->angleAt($schedule, $now),
@@ -106,9 +109,19 @@ class LuckyDrawApiController extends Controller
     private function drawData(LuckyDrawSchedule $schedule, Request $request): array
     {
         $entry = LuckyDrawParticipant::query()->where('schedule_id', $schedule->id)->where('user_id', $request->user()->id)->first();
+        $drawAt = $schedule->scheduledAt();
+        $secondsLeft = max(0, $drawAt->getTimestamp() - CarbonImmutable::now('Asia/Kolkata')->getTimestamp());
+        $days = intdiv($secondsLeft, 86400);
+        $hours = intdiv($secondsLeft % 86400, 3600);
+        $minutes = intdiv($secondsLeft % 3600, 60);
+        $seconds = $secondsLeft % 60;
+        $timeLeft = ($days ? $days.'d ' : '').sprintf('%02dh %02dm %02ds', $hours, $minutes, $seconds);
         return ['id' => $schedule->id, 'game_id' => $schedule->game_id, 'game_name' => $schedule->game->name,
             'draw_date' => $schedule->draw_date->format('Y-m-d'), 'draw_time' => substr($schedule->draw_time, 0, 5),
-            'draw_at' => $schedule->scheduledAt()->toIso8601String(), 'status' => $schedule->status,
+            'draw_at' => $drawAt->toIso8601String(), 'display_draw_at' => $drawAt->format('d M Y h:i a'),
+            'time_left_seconds' => $secondsLeft, 'time_left' => $timeLeft,
+            'rotation_speed_degrees_per_second' => app(LuckyDrawWheel::class)->speed($schedule),
+            'status' => $schedule->status,
             'entry_status' => $entry?->status, 'winner' => $this->winnerData($schedule)];
     }
 

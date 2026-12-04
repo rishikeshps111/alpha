@@ -7,7 +7,12 @@ use Carbon\CarbonImmutable;
 
 class LuckyDrawWheel
 {
-    public const SPEED_DEGREES_PER_SECOND = 73.0;
+    public const DEFAULT_SPEED_DEGREES_PER_SECOND = 73.0;
+
+    public function speed(LuckyDrawSchedule $schedule): float
+    {
+        return (float) ($schedule->spin_speed_degrees_per_second ?? self::DEFAULT_SPEED_DEGREES_PER_SECOND);
+    }
 
     public function segments(LuckyDrawSchedule $schedule): array
     {
@@ -25,7 +30,7 @@ class LuckyDrawWheel
     {
         $phase = (hexdec(substr(hash_hmac('sha256', (string) $schedule->id, (string) config('app.key')), 0, 8)) % 360000) / 1000;
         $elapsedMilliseconds = max(0, $at->getTimestampMs() - $schedule->created_at->getTimestampMs());
-        return round(fmod($phase + $elapsedMilliseconds * self::SPEED_DEGREES_PER_SECOND / 1000, 360), 4);
+        return round(fmod($phase + $elapsedMilliseconds * $this->speed($schedule) / 1000, 360), 4);
     }
 
     public function indexAtArrow(float $clockwiseAngle, int $segmentCount): ?int
