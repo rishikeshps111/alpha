@@ -106,6 +106,57 @@ class LuckyDrawFinalizerTest extends TestCase
             ->assertJsonPath('date', '2026-12-10')->assertJsonCount(0, 'data');
     }
 
+    public function test_next_date_returns_today_then_next_future_date_after_todays_draw_time(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 09:59:59', 'Asia/Kolkata'));
+        $userId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-04', 'draw_time' => '10:00']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-05', 'draw_time' => '10:00']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-08', 'draw_time' => '10:00']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-07', 'draw_time' => '10:00']);
+
+        $this->getJson('/api/lucky-draws/next-date?game_id='.$game->id)
+            ->assertOk()->assertJsonPath('status', true)->assertJsonPath('data.date', '2026-12-05');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:00:00', 'Asia/Kolkata'));
+        $this->getJson('/api/lucky-draws/next-date?game_id='.$game->id)
+            ->assertOk()->assertJsonPath('data.date', '2026-12-07');
+    }
+
+    public function test_next_date_returns_404_for_no_upcoming_draw_or_disabled_game(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 09:00:00', 'Asia/Kolkata'));
+        $userId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-04', 'draw_time' => '10:00']);
+
+        $this->getJson('/api/lucky-draws/next-date?game_id='.$game->id)
+            ->assertNotFound()->assertJsonPath('status', false)->assertJsonPath('message', 'No upcoming lucky draws');
+        $this->getJson('/api/lucky-draws/next-date?game_id=999')->assertNotFound();
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-07', 'draw_time' => '10:00']);
+        $game->update(['is_enabled' => false]);
+        $this->getJson('/api/lucky-draws/next-date?game_id='.$game->id)->assertNotFound();
+    }
+
+    public function test_next_date_validates_game_id_and_ignores_completed_future_draws(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 09:00:00', 'Asia/Kolkata'));
+        $userId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($userId));
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $completed = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-06', 'draw_time' => '10:00']);
+        $completed->status = 'completed';
+        $completed->save();
+        LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-07', 'draw_time' => '10:00']);
+
+        $this->getJson('/api/lucky-draws/next-date')->assertUnprocessable()->assertJsonValidationErrors('game_id');
+        $this->getJson('/api/lucky-draws/next-date?game_id=abc')->assertUnprocessable()->assertJsonValidationErrors('game_id');
+        $this->getJson('/api/lucky-draws/next-date?game_id='.$game->id)
+            ->assertOk()->assertJsonPath('data.date', '2026-12-07');
+    }
+
     public function test_date_lookup_returns_404_when_selected_game_has_no_draw(): void
     {
         $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
@@ -133,9 +184,11 @@ class LuckyDrawFinalizerTest extends TestCase
             ->assertJsonPath('data.0.status', 'Lucky Draw Completed');
         $this->getJson('/api/lucky-draws?date=2026-12-11&game_id='.$game->id)
             ->assertOk()->assertJsonPath('data.0.id', $pending->id)
-            ->assertJsonPath('data.0.status', 'pending');
+            ->assertJsonPath('data.0.status', 'Lucky Draw Not started');
         $this->getJson('/api/lucky-draws/'.$completed->id)
             ->assertOk()->assertJsonPath('data.status', 'completed');
+        $this->getJson('/api/lucky-draws/'.$pending->id)
+            ->assertOk()->assertJsonPath('data.status', 'pending');
     }
 
     public function test_entry_uses_authenticated_user_and_rejects_second_entry(): void
@@ -245,7 +298,7 @@ class LuckyDrawFinalizerTest extends TestCase
 
         $expectedAngle = app(LuckyDrawWheel::class)->angleAt($draw, CarbonImmutable::now('Asia/Kolkata'));
         $this->getJson('/api/lucky-draws/'.$draw->id.'/wheel')->assertOk()
-            ->assertJsonPath('data.status', 'pending')->assertJsonPath('data.current_angle_degrees', $expectedAngle)
+            ->assertJsonPath('data.status', 'Lucky Draw Not started')->assertJsonPath('data.current_angle_degrees', $expectedAngle)
             ->assertJsonPath('data.rotation_speed_degrees_per_second', 73)
             ->assertJsonPath('data.server_now', '2026-12-10T09:00:00.000+05:30')
             ->assertJsonPath('data.segments.0.participant_id', 1)->assertJsonCount(1, 'data.segments')
@@ -301,6 +354,68 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->putJson('/admin/lucky-draw/'.$second->id, ['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '16:00', 'spin_speed_degrees_per_second' => 73])
             ->assertOk();
         $this->assertSame('16:00', substr($second->fresh()->draw_time, 0, 5));
+    }
+
+    public function test_admin_deletes_completed_draw_and_participants_without_removing_shared_file(): void
+    {
+        Storage::fake('local');
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $completed = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $other = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '14:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        Storage::disk('local')->put('lucky-draw/shared.png', 'shared');
+        Storage::disk('local')->put('lucky-draw/unique.png', 'unique');
+        $winner = LuckyDrawParticipant::create(['schedule_id' => $completed->id, 'user_id' => $userId, 'file_path' => 'lucky-draw/shared.png', 'original_filename' => 'shared.png', 'status' => 'approved']);
+        $otherUserId = \DB::table('users')->insertGetId(['name' => 'Other']);
+        LuckyDrawParticipant::create(['schedule_id' => $completed->id, 'user_id' => $otherUserId, 'file_path' => 'lucky-draw/unique.png', 'original_filename' => 'unique.png', 'status' => 'pending']);
+        LuckyDrawParticipant::create(['schedule_id' => $other->id, 'user_id' => $userId, 'file_path' => 'lucky-draw/shared.png', 'original_filename' => 'shared.png', 'status' => 'pending']);
+        $completed->winner_participant_id = $winner->id;
+        $completed->status = 'completed';
+        $completed->save();
+
+        $this->deleteJson('/admin/lucky-draw/'.$completed->id)->assertOk();
+        $this->assertDatabaseMissing('lucky_draw_schedules', ['id' => $completed->id]);
+        $this->assertDatabaseMissing('lucky_draw_participants', ['schedule_id' => $completed->id]);
+        $this->assertDatabaseHas('lucky_draw_participants', ['schedule_id' => $other->id, 'user_id' => $userId]);
+        Storage::disk('local')->assertExists('lucky-draw/shared.png');
+        Storage::disk('local')->assertMissing('lucky-draw/unique.png');
+    }
+
+    public function test_admin_list_shows_delete_button_for_every_draw_status(): void
+    {
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $pending = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2034-12-10', 'draw_time' => '10:00']);
+        $completed = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $completed->status = 'completed';
+        $completed->save();
+        $withoutWinner = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-11', 'draw_time' => '10:00']);
+        $withoutWinner->status = 'closed_no_winner';
+        $withoutWinner->save();
+
+        $response = $this->getJson('/admin/lucky-draw?draw=1&start=0&length=10', ['X-Requested-With' => 'XMLHttpRequest'])->assertOk();
+        foreach ([$pending->id, $completed->id, $withoutWinner->id] as $id) {
+            $this->assertStringContainsString('class="btn-delete lucky-schedule-delete" type="button" data-id="'.$id.'"',
+                collect($response->json('data'))->firstWhere('id', $id)['action']);
+        }
+    }
+
+    public function test_admin_deletes_pending_draw_with_participant(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId, 'file_path' => 'missing.png', 'original_filename' => 'missing.png', 'status' => 'pending']);
+
+        $this->deleteJson('/admin/lucky-draw/'.$draw->id)->assertOk();
+        $this->assertDatabaseMissing('lucky_draw_schedules', ['id' => $draw->id]);
+        $this->assertDatabaseMissing('lucky_draw_participants', ['schedule_id' => $draw->id]);
     }
 
     public function test_draw_detail_returns_display_date_and_time_left(): void

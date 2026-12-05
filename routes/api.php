@@ -60,6 +60,7 @@ Route::prefix('registration-app')->middleware(\App\Http\Middleware\RegistrationG
     
 Route::middleware('api.auth')->group(function () {
     Route::get('/lucky-draws/games', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'games']);
+    Route::get('/lucky-draws/next-date', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'nextDate']);
     Route::get('/lucky-draws', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'index']);
     Route::get('/lucky-draws/{schedule}', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'show']);
     Route::post('/lucky-draws/{schedule}/entries', [\App\Http\Controllers\Api\LuckyDrawApiController::class, 'enter']);

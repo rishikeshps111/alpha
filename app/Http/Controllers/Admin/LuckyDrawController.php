@@ -55,7 +55,7 @@ class LuckyDrawController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
-            $query = LuckyDrawSchedule::query()->with(['game', 'winner.user'])->select('lucky_draw_schedules.*')->withExists('participants');
+            $query = LuckyDrawSchedule::query()->with(['game', 'winner.user'])->select('lucky_draw_schedules.*');
             if ($request->filled('game_id')) $query->where('game_id', $request->input('game_id'));
             if ($request->filled('date_from')) $query->whereDate('draw_date', '>=', $request->input('date_from'));
             if ($request->filled('date_to')) $query->whereDate('draw_date', '<=', $request->input('date_to'));
@@ -64,7 +64,7 @@ class LuckyDrawController extends Controller
                 ->editColumn('draw_date', fn (LuckyDrawSchedule $schedule) => $schedule->draw_date->format('d-m-Y'))
                 ->editColumn('draw_time', fn (LuckyDrawSchedule $schedule) => date('h:i A', strtotime($schedule->draw_time)))
                 ->addColumn('winner', fn (LuckyDrawSchedule $schedule) => $schedule->status === 'pending' ? '<span class="badge bg-warning text-dark">Pending</span>' : ($schedule->winner ? '<span class="badge bg-success">'.e($schedule->winner->user?->name ?? 'Winner').'</span>' : '<span class="badge bg-secondary">No winner</span>'))
-                ->addColumn('action', fn (LuckyDrawSchedule $schedule) => '<div class="action-btns"><button class="btn-view lucky-schedule-view" type="button" data-id="'.$schedule->id.'" title="View details" aria-label="View draw details"><i class="fa-solid fa-eye"></i></button><a class="btn-view" href="'.route('admin.lucky-draw.participants', $schedule).'" title="Participants" aria-label="Participants"><i class="fa-solid fa-users"></i></a>'.($schedule->status === 'pending' && $schedule->scheduledAt()->isFuture() ? '<button class="btn-edit lucky-schedule-edit" type="button" data-id="'.$schedule->id.'" title="Edit" aria-label="Edit draw"><i class="fa-solid fa-pen-to-square"></i></button>'.($schedule->participants_exists ? '' : '<button class="btn-delete lucky-schedule-delete" type="button" data-id="'.$schedule->id.'" title="Delete" aria-label="Delete draw"><i class="fa-solid fa-trash"></i></button>') : '').'</div>')
+                ->addColumn('action', fn (LuckyDrawSchedule $schedule) => '<div class="action-btns"><button class="btn-view lucky-schedule-view" type="button" data-id="'.$schedule->id.'" title="View details" aria-label="View draw details"><i class="fa-solid fa-eye"></i></button><a class="btn-view" href="'.route('admin.lucky-draw.participants', $schedule).'" title="Participants" aria-label="Participants"><i class="fa-solid fa-users"></i></a>'.($schedule->status === 'pending' && $schedule->scheduledAt()->isFuture() ? '<button class="btn-edit lucky-schedule-edit" type="button" data-id="'.$schedule->id.'" title="Edit" aria-label="Edit draw"><i class="fa-solid fa-pen-to-square"></i></button>' : '').'<button class="btn-delete lucky-schedule-delete" type="button" data-id="'.$schedule->id.'" title="Delete" aria-label="Delete draw"><i class="fa-solid fa-trash"></i></button></div>')
                 ->rawColumns(['winner', 'action'])->toJson();
         }
         return view('admin.lucky-draw.index', ['games' => LuckyDrawGame::orderBy('name')->get()]);
@@ -153,8 +153,18 @@ class LuckyDrawController extends Controller
 
     public function destroy(LuckyDrawSchedule $schedule)
     {
-        if ($schedule->status !== 'pending' || $schedule->scheduledAt()->lessThanOrEqualTo(CarbonImmutable::now('Asia/Kolkata')) || $schedule->participants()->exists()) return response()->json(['message' => 'This Lucky Draw can no longer be deleted.'], 422);
-        $schedule->delete();
+        $filePaths = DB::transaction(function () use ($schedule) {
+            $locked = LuckyDrawSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+            $filePaths = $locked->participants()->distinct()->pluck('file_path')->all();
+            $locked->winner_participant_id = null;
+            $locked->save();
+            $locked->participants()->delete();
+            $locked->delete();
+            return $filePaths;
+        });
+        foreach ($filePaths as $filePath) {
+            if (! LuckyDrawParticipant::where('file_path', $filePath)->exists()) Storage::disk('local')->delete($filePath);
+        }
         return response()->json(['message' => 'Lucky Draw schedule deleted.']);
     }
 

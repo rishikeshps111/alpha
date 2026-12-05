@@ -23,6 +23,28 @@ class LuckyDrawApiController extends Controller
         return response()->json(['status' => true, 'data' => LuckyDrawGame::where('is_enabled', true)->orderBy('id')->get(['id', 'name'])]);
     }
 
+    public function nextDate(Request $request): JsonResponse
+    {
+        $input = $request->validate(['game_id' => ['required', 'integer', 'min:1']]);
+        $now = CarbonImmutable::now('Asia/Kolkata');
+        $draw = LuckyDrawSchedule::query()
+            ->where('game_id', $input['game_id'])
+            ->whereHas('game', fn ($query) => $query->where('is_enabled', true))
+            ->where('status', 'pending')
+            ->where(function ($query) use ($now) {
+                $query->whereDate('draw_date', '>', $now->toDateString())
+                    ->orWhere(function ($today) use ($now) {
+                        $today->whereDate('draw_date', $now->toDateString())
+                            ->whereTime('draw_time', '>', $now->format('H:i:s'));
+                    });
+            })
+            ->orderBy('draw_date')->orderBy('draw_time')->orderBy('id')->first();
+
+        if (! $draw) return response()->json(['status' => false, 'message' => 'No upcoming lucky draws'], 404);
+
+        return response()->json(['status' => true, 'data' => ['date' => $draw->draw_date->format('Y-m-d')]]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'game_id' => ['nullable', 'integer', 'min:1']]);
@@ -100,7 +122,7 @@ class LuckyDrawApiController extends Controller
         $now = CarbonImmutable::now('Asia/Kolkata');
         $schedule = $finalizer->finalize($schedule->id, $now)->load('winner.user');
         $data = ['schedule_id' => $schedule->id,
-            'status' => $schedule->status === 'completed' ? 'Lucky Draw Completed' : $schedule->status,
+            'status' => $this->displayStatus($schedule->status),
             'draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
             // 'display_draw_at' => $schedule->scheduledAt()->format('d M Y h:i a'),
             'time_left_seconds' => max(0, $schedule->scheduledAt()->getTimestamp() - $now->getTimestamp()),
@@ -136,8 +158,17 @@ class LuckyDrawApiController extends Controller
             'draw_at' => $drawAt->toIso8601String(), 'display_draw_at' => $drawAt->format('d M Y h:i a'),
             'time_left_seconds' => $secondsLeft, 'time_left' => $timeLeft,
             'rotation_speed_degrees_per_second' => app(LuckyDrawWheel::class)->speed($schedule),
-            'status' => $forList && $schedule->status === 'completed' ? 'Lucky Draw Completed' : $schedule->status,
+            'status' => $forList ? $this->displayStatus($schedule->status) : $schedule->status,
             'entry_status' => $entry?->status, 'winner' => $this->winnerData($schedule)];
+    }
+
+    private function displayStatus(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'Lucky Draw Not started',
+            'completed' => 'Lucky Draw Completed',
+            default => $status,
+        };
     }
 
     private function winnerData(LuckyDrawSchedule $schedule): ?array
