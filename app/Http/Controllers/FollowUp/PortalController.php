@@ -5,7 +5,6 @@ namespace App\Http\Controllers\FollowUp;
 use App\Http\Controllers\Controller;
 use App\Models\FollowUpAdmin;
 use App\Models\FollowUpHr;
-use App\Models\FollowUpPasscode;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -58,11 +57,11 @@ class PortalController extends Controller
                 ->addIndexColumn()
                 ->addColumn('user_name', fn (FollowUpHr $hr) => e($hr->user?->name ?? 'Deleted user'))
                 ->addColumn('distributor_id', fn (FollowUpHr $hr) => e($hr->user?->distributor_id ?? ''))
-                ->addColumn('passcode', fn () => e(FollowUpPasscode::where('key', 'shared')->first()?->passcode ?? ''))
+                ->addColumn('passcode', fn (FollowUpHr $hr) => e($hr->passcode ?? 'Not set'))
                 ->addColumn('action', fn (FollowUpHr $hr) => '<div class="action-btns"><button class="btn-edit follow-up-hr-edit" type="button" data-id="'.$hr->id.'" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen-to-square"></i></button><button class="btn-delete follow-up-hr-delete" type="button" data-id="'.$hr->id.'" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button></div>')
                 ->rawColumns(['action'])->toJson();
         }
-        return view('follow-up.hrs', ['passcode' => FollowUpPasscode::where('key', 'shared')->first()?->passcode]);
+        return view('follow-up.hrs');
     }
 
     public function searchUsers(Request $request)
@@ -85,9 +84,9 @@ class PortalController extends Controller
         $admin = Auth::guard('follow_up_admin')->user();
         $data = $this->validateUser($request, $admin);
         try {
-            $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $data['user_id']]);
+            $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $data['user_id'], 'passcode' => $data['passcode']]);
         } catch (UniqueConstraintViolationException $e) {
-            throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
+            $this->throwHrUniqueError($data);
         }
         return response()->json(['message' => 'HR added.', 'data' => ['id' => $hr->id]], 201);
     }
@@ -97,7 +96,8 @@ class PortalController extends Controller
         $this->authorizeHr($hr);
         $hr->load('user');
         return response()->json(['data' => ['id' => $hr->id, 'user_id' => $hr->user_id,
-            'user_name' => $hr->user?->name, 'distributor_id' => $hr->user?->distributor_id]]);
+            'user_name' => $hr->user?->name, 'distributor_id' => $hr->user?->distributor_id,
+            'passcode' => $hr->passcode]]);
     }
 
     public function update(Request $request, FollowUpHr $hr)
@@ -106,9 +106,9 @@ class PortalController extends Controller
         $admin = Auth::guard('follow_up_admin')->user();
         $data = $this->validateUser($request, $admin, $hr);
         try {
-            $hr->update(['user_id' => $data['user_id']]);
+            $hr->update(['user_id' => $data['user_id'], 'passcode' => $data['passcode']]);
         } catch (UniqueConstraintViolationException $e) {
-            throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
+            $this->throwHrUniqueError($data, $hr);
         }
         return response()->json(['message' => 'HR updated.']);
     }
@@ -127,7 +127,10 @@ class PortalController extends Controller
 
     private function validateUser(Request $request, FollowUpAdmin $admin, ?FollowUpHr $hr = null): array
     {
-        $data = $request->validate(['user_id' => ['required', 'integer']]);
+        $data = $request->validate([
+            'user_id' => ['required', 'integer'],
+            'passcode' => ['required', 'string', 'max:255'],
+        ]);
         $user = User::query()->whereKey($data['user_id'])->where('upline_id', $admin->user_id)
             ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')->first();
         if (! $user) {
@@ -137,6 +140,19 @@ class PortalController extends Controller
             ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
             throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
         }
+        if (FollowUpHr::query()->where('passcode_hash', FollowUpHr::passcodeHash($data['passcode']))
+            ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
+            throw ValidationException::withMessages(['passcode' => 'This passcode is already in use.']);
+        }
         return $data;
+    }
+
+    private function throwHrUniqueError(array $data, ?FollowUpHr $hr = null): never
+    {
+        if (FollowUpHr::query()->where('passcode_hash', FollowUpHr::passcodeHash($data['passcode']))
+            ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
+            throw ValidationException::withMessages(['passcode' => 'This passcode is already in use.']);
+        }
+        throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
     }
 }

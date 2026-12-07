@@ -40,10 +40,12 @@ class FollowUpModuleTest extends TestCase
         $migration->up();
         (require base_path('database/migrations/2026_12_07_000001_add_follow_up_admin_passcode_hash.php'))->up();
         (require base_path('database/migrations/2026_12_07_000002_create_follow_up_hrs_table.php'))->up();
+        (require base_path('database/migrations/2026_12_07_000003_add_follow_up_hr_passcodes.php'))->up();
     }
 
     protected function tearDown(): void
     {
+        (require base_path('database/migrations/2026_12_07_000003_add_follow_up_hr_passcodes.php'))->down();
         (require base_path('database/migrations/2026_12_07_000002_create_follow_up_hrs_table.php'))->down();
         $migration = require base_path('database/migrations/2026_12_07_000000_create_follow_up_tables.php');
         $migration->down();
@@ -135,18 +137,23 @@ class FollowUpModuleTest extends TestCase
         $secondAdmin = FollowUpAdmin::create(['user_id' => $second, 'passcode' => 'HR2002']);
         $this->actingAs($firstAdmin, 'follow_up_admin');
         $this->getJson('/follow-up/hrs/users?q=D301')->assertOk()->assertJsonCount(1, 'results')->assertJsonPath('results.0.id', $direct);
-        $this->postJson('/follow-up/hrs', ['user_id' => $grandchild])->assertUnprocessable()->assertJsonValidationErrors('user_id');
-        $this->postJson('/follow-up/hrs', ['user_id' => $other])->assertUnprocessable()->assertJsonValidationErrors('user_id');
-        $this->postJson('/follow-up/hrs', ['user_id' => $direct])->assertCreated();
+        $this->postJson('/follow-up/hrs', ['user_id' => $grandchild, 'passcode' => 'HR-3'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->postJson('/follow-up/hrs', ['user_id' => $other, 'passcode' => 'HR-4'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->postJson('/follow-up/hrs', ['user_id' => $direct])->assertUnprocessable()->assertJsonValidationErrors('passcode');
+        $this->postJson('/follow-up/hrs', ['user_id' => $direct, 'passcode' => 'HR-1'])->assertCreated();
         $hr = FollowUpHr::firstOrFail();
-        $this->postJson('/follow-up/hrs', ['user_id' => $direct])->assertUnprocessable()->assertJsonValidationErrors('user_id');
-        $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $direct])->assertOk();
-        $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $alternate])->assertOk();
+        $this->assertNotSame('HR-1', DB::table('follow_up_hrs')->value('passcode'));
+        $this->assertSame(FollowUpHr::passcodeHash('HR-1'), $hr->passcode_hash);
+        $this->postJson('/follow-up/hrs', ['user_id' => $direct, 'passcode' => 'HR-2'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->postJson('/follow-up/hrs', ['user_id' => $alternate, 'passcode' => 'HR-1'])->assertUnprocessable()->assertJsonValidationErrors('passcode');
+        $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $direct, 'passcode' => 'HR-1'])->assertOk();
+        $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $alternate, 'passcode' => 'HR-2'])->assertOk();
         $this->assertSame($alternate, $hr->fresh()->user_id);
-        FollowUpPasscode::create(['key' => 'shared', 'passcode' => 'SHARED-1']);
-        $this->get('/follow-up/hrs')->assertSee('value="SHARED-1"', false);
+        $this->assertSame('HR-2', $hr->fresh()->passcode);
+        $this->get('/follow-up/hrs')->assertSee('id="followUpHrPasscode"', false)->assertDontSee('value="SHARED-1"', false);
         $this->getJson('/follow-up/hrs?draw=1&start=0&length=10', ['X-Requested-With' => 'XMLHttpRequest'])
-            ->assertJsonPath('recordsTotal', 1)->assertJsonPath('data.0.passcode', 'SHARED-1');
+            ->assertJsonPath('recordsTotal', 1)->assertJsonPath('data.0.passcode', 'HR-2');
+        $this->getJson('/follow-up/hrs/'.$hr->id)->assertJsonPath('data.passcode', 'HR-2');
         $this->actingAs($secondAdmin, 'follow_up_admin');
         $this->getJson('/follow-up/hrs/'.$hr->id)->assertNotFound();
         $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $other])->assertNotFound();
@@ -168,6 +175,22 @@ class FollowUpModuleTest extends TestCase
         $this->get('/follow-up/hrs')->assertOk()->assertSee('Priya');
         $followUpAdmin->delete();
         $this->get('/follow-up/hrs')->assertRedirect(route('follow-up.login'));
+    }
+
+    public function test_hr_passcode_is_unique_across_follow_up_admins(): void
+    {
+        $first = DB::table('users')->insertGetId(['name' => 'First Admin', 'distributor_id' => 'A1']);
+        $second = DB::table('users')->insertGetId(['name' => 'Second Admin', 'distributor_id' => 'A2']);
+        $firstHr = DB::table('users')->insertGetId(['name' => 'First HR', 'distributor_id' => 'H1', 'upline_id' => $first]);
+        $secondHr = DB::table('users')->insertGetId(['name' => 'Second HR', 'distributor_id' => 'H2', 'upline_id' => $second]);
+        $this->actingAs(FollowUpAdmin::create(['user_id' => $first, 'passcode' => 'ADMIN-1']), 'follow_up_admin');
+        $this->postJson('/follow-up/hrs', ['user_id' => $firstHr, 'passcode' => 'HR-SECRET'])->assertCreated();
+        $this->actingAs(FollowUpAdmin::create(['user_id' => $second, 'passcode' => 'ADMIN-2']), 'follow_up_admin');
+        $this->postJson('/follow-up/hrs', ['user_id' => $secondHr, 'passcode' => 'HR-SECRET'])
+            ->assertUnprocessable()->assertJsonValidationErrors('passcode');
+        $this->postJson('/follow-up/hrs', ['user_id' => $secondHr, 'passcode' => 'HR-OTHER'])->assertCreated();
+        $this->assertDatabaseCount('follow_up_hrs', 2);
+        $this->assertTrue(Schema::hasIndex('follow_up_hrs', 'follow_up_hrs_passcode_hash_unique'));
     }
 
     public function test_file_upload_accepts_any_type_and_serves_private_pdf_and_downloads(): void
