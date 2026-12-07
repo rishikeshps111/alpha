@@ -45,6 +45,17 @@
             </li>
 
             <li class="nav-item">
+              <a class="nav-link {{ request()->routeIs('admin.follow-up.*') ? '' : 'collapsed' }}" data-bs-target="#follow-up-nav" data-bs-toggle="collapse" href="#">
+                <i class="fa-solid fa-user-plus"></i><span>Follow Up</span><i class="bi bi-chevron-down ms-auto"></i>
+              </a>
+              <ul id="follow-up-nav" class="nav-content collapse sub-menu {{ request()->routeIs('admin.follow-up.*') ? 'show' : '' }}" data-bs-parent="#sidebar-nav">
+                <li><a href="{{ route('admin.follow-up.admins.index') }}" class="{{ request()->routeIs('admin.follow-up.admins.*') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Manage Admin</span></a></li>
+                <li><a href="{{ route('admin.follow-up.files.index') }}" class="{{ request()->routeIs('admin.follow-up.files.*') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>File Upload</span></a></li>
+                <li><a href="{{ route('admin.follow-up.passcode.index') }}" class="{{ request()->routeIs('admin.follow-up.passcode.*') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Manage Passcode</span></a></li>
+              </ul>
+            </li>
+
+            <li class="nav-item">
               <a class="nav-link {{ 
                               request()->routeIs('admin.users.index') ||
         request()->routeIs('admin.users.create') ||

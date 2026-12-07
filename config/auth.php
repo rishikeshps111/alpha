@@ -47,6 +47,10 @@ return [
             'driver' => 'session',
             'provider' => 'admins',
         ],
+        'follow_up_admin' => [
+            'driver' => 'session',
+            'provider' => 'follow_up_admins',
+        ],
     ],
 
     /*
@@ -75,6 +79,10 @@ return [
         'admins' => [
             'driver' => 'eloquent',
             'model' => App\Models\Admin::class,
+        ],
+        'follow_up_admins' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\FollowUpAdmin::class,
         ],
 
         // 'users' => [

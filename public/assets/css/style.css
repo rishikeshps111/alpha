@@ -2307,6 +2307,9 @@ height:100%;
     border-radius:40px;
 }
 
+.page-content h5{
+  color: black !important;
+}
 
 
 

@@ -109,4 +109,5 @@ $site= \App\Models\SiteSetting::first();
   </style>
 
  
+@yield('head_extra')
 </head>

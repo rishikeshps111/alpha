@@ -1,24 +1,27 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminUserController;
+use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\AttendanceController;
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\AuthController;
 use App\Http\Controllers\Admin\BannerController;
 use App\Http\Controllers\Admin\BannerSettingController;
 use App\Http\Controllers\Admin\BannerTemplateSettingController;
+use App\Http\Controllers\Admin\CatalogGalleryController;
 use App\Http\Controllers\Admin\CMSController;
 use App\Http\Controllers\Admin\ContentManagementController;
 use App\Http\Controllers\Admin\DisplayController;
-use App\Http\Controllers\Admin\CatalogGalleryController;
 use App\Http\Controllers\Admin\FAQController;
+use App\Http\Controllers\Admin\FlashNewsController;
 use App\Http\Controllers\Admin\GeneralSettingController;
 use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\LineController;
-use App\Http\Controllers\Admin\UpLineController;
 use App\Http\Controllers\Admin\LocationController;
+use App\Http\Controllers\Admin\MuxVideoController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\PrimeMeetingController;
+use App\Http\Controllers\Admin\RegistrationAppController;
+use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SessionScheduleController;
 use App\Http\Controllers\Admin\SessionSettingController;
@@ -26,20 +29,18 @@ use App\Http\Controllers\Admin\SiteSettingController;
 use App\Http\Controllers\Admin\SupplementsAlarmController;
 use App\Http\Controllers\Admin\TeamController;
 use App\Http\Controllers\Admin\TestimonialController;
-use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Admin\RegistrationAppController;
 use App\Http\Controllers\Admin\TypeController;
-use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\UpLineController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\WorkVideosController as AdminWorkVideosController;
 use App\Http\Controllers\Admin\ZoomSettingController;
-use App\Http\Controllers\Admin\MuxVideoController;
-use App\Http\Controllers\Admin\FlashNewsController;
-use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\AuthController as ControllersAuthController;
 use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\WorkVideosController;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 
 // Route::get('/', function () {
 //     return view('welcome');
@@ -124,12 +125,40 @@ Route::post('job/favourite/{id}', [HomeController::class, 'toggleFavourite'])->n
 Route::get('watch/{mux_video}', [MuxVideoController::class, 'publicWatch'])->name('mux-videos.public-watch');
 Route::post('watch/{mux_video}/authorize', [MuxVideoController::class, 'publicWatchAuthorize'])->name('mux-videos.public-watch.authorize');
 
+Route::prefix('follow-up')->name('follow-up.')->group(function () {
+    Route::get('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'login'])->name('login');
+    Route::post('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'authenticate'])->name('login.submit');
+    Route::middleware('follow-up.auth')->group(function () {
+        Route::post('/logout', [\App\Http\Controllers\FollowUp\PortalController::class, 'logout'])->name('logout');
+        Route::get('/hrs/users', [\App\Http\Controllers\FollowUp\PortalController::class, 'searchUsers'])->name('hrs.users');
+        Route::get('/hrs', [\App\Http\Controllers\FollowUp\PortalController::class, 'index'])->name('hrs.index');
+        Route::post('/hrs', [\App\Http\Controllers\FollowUp\PortalController::class, 'store'])->name('hrs.store');
+        Route::get('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'show'])->name('hrs.show');
+        Route::put('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'update'])->name('hrs.update');
+        Route::delete('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'destroy'])->name('hrs.destroy');
+    });
+});
+
 Route::prefix('admin')->group(function () {
 
     Route::get('/login', [AuthController::class, 'login'])->name('admin.login');
     Route::post('/login', [AuthController::class, 'loginSubmit'])->name('admin.login.submit');
 
     Route::middleware('admin.auth')->name('admin.')->group(function () {
+
+        Route::get('/follow-up/admins/users', [\App\Http\Controllers\Admin\FollowUpController::class, 'searchUsers'])->name('follow-up.admins.users');
+        Route::get('/follow-up/admins', [\App\Http\Controllers\Admin\FollowUpController::class, 'admins'])->name('follow-up.admins.index');
+        Route::post('/follow-up/admins', [\App\Http\Controllers\Admin\FollowUpController::class, 'storeAdmin'])->name('follow-up.admins.store');
+        Route::get('/follow-up/admins/{admin}', [\App\Http\Controllers\Admin\FollowUpController::class, 'showAdmin'])->name('follow-up.admins.show');
+        Route::put('/follow-up/admins/{admin}', [\App\Http\Controllers\Admin\FollowUpController::class, 'updateAdmin'])->name('follow-up.admins.update');
+        Route::delete('/follow-up/admins/{admin}', [\App\Http\Controllers\Admin\FollowUpController::class, 'destroyAdmin'])->name('follow-up.admins.destroy');
+        Route::post('/follow-up/admins/{admin}/enter', [\App\Http\Controllers\Admin\FollowUpController::class, 'enterAdmin'])->name('follow-up.admins.enter');
+        Route::get('/follow-up/files', [\App\Http\Controllers\Admin\FollowUpController::class, 'files'])->name('follow-up.files.index');
+        Route::post('/follow-up/files', [\App\Http\Controllers\Admin\FollowUpController::class, 'storeFile'])->name('follow-up.files.store');
+        Route::get('/follow-up/files/{file}/view', [\App\Http\Controllers\Admin\FollowUpController::class, 'viewFile'])->name('follow-up.files.view');
+        Route::delete('/follow-up/files/{file}', [\App\Http\Controllers\Admin\FollowUpController::class, 'destroyFile'])->name('follow-up.files.destroy');
+        Route::get('/follow-up/passcode', [\App\Http\Controllers\Admin\FollowUpController::class, 'passcode'])->name('follow-up.passcode.index');
+        Route::put('/follow-up/passcode', [\App\Http\Controllers\Admin\FollowUpController::class, 'savePasscode'])->name('follow-up.passcode.update');
 
         Route::put('/independent-alarm/{alarm}', [\App\Http\Controllers\Admin\IndependentAlarmController::class, 'update'])->name('independent-alarm.edit');
         Route::delete('/independent-alarm/{alarm}', [\App\Http\Controllers\Admin\IndependentAlarmController::class, 'destroy'])->name('independent-alarm.destroy');
@@ -462,4 +491,13 @@ Route::prefix('admin')->group(function () {
 
 
     });
+});
+
+Route::get('system/migrate/{filename}', function ($filename) {
+    Artisan::call('migrate', [
+        '--path' => 'database/migrations/'.$filename.'.php',
+        '--force' => true,
+    ]);
+
+    return '<pre>'.Artisan::output().'</pre>';
 });

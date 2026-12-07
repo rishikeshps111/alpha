@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Http\Controllers\FollowUp;
+
+use App\Http\Controllers\Controller;
+use App\Models\FollowUpAdmin;
+use App\Models\FollowUpHr;
+use App\Models\FollowUpPasscode;
+use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
+
+class PortalController extends Controller
+{
+    public function login()
+    {
+        if (Auth::guard('follow_up_admin')->check()) {
+            return redirect()->route('follow-up.hrs.index');
+        }
+        return view('follow-up.login');
+    }
+
+    public function authenticate(Request $request)
+    {
+        $data = $request->validate(['passcode' => ['required', 'string', 'max:255']]);
+        $key = 'follow-up-login:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages(['passcode' => 'Too many attempts. Try again later.']);
+        }
+        $matches = FollowUpAdmin::query()->where('passcode_hash', FollowUpAdmin::passcodeHash($data['passcode']))->limit(2)->get();
+        if ($matches->count() !== 1 || ! $matches->first()->user()->exists()) {
+            RateLimiter::hit($key, 60);
+            throw ValidationException::withMessages(['passcode' => 'Invalid passcode.']);
+        }
+        RateLimiter::clear($key);
+        Auth::guard('follow_up_admin')->login($matches->first());
+        $request->session()->regenerate();
+        return redirect()->route('follow-up.hrs.index');
+    }
+
+    public function logout(Request $request)
+    {
+        Auth::guard('follow_up_admin')->logout();
+        $request->session()->forget('follow_up_impersonator');
+        $request->session()->regenerate();
+        return redirect()->route('follow-up.login');
+    }
+
+    public function index(Request $request)
+    {
+        $admin = Auth::guard('follow_up_admin')->user();
+        if ($request->ajax()) {
+            return datatables()->eloquent(FollowUpHr::query()->with('user')
+                ->where('follow_up_admin_id', $admin->id)->select('follow_up_hrs.*'))
+                ->addIndexColumn()
+                ->addColumn('user_name', fn (FollowUpHr $hr) => e($hr->user?->name ?? 'Deleted user'))
+                ->addColumn('distributor_id', fn (FollowUpHr $hr) => e($hr->user?->distributor_id ?? ''))
+                ->addColumn('passcode', fn () => e(FollowUpPasscode::where('key', 'shared')->first()?->passcode ?? ''))
+                ->addColumn('action', fn (FollowUpHr $hr) => '<div class="action-btns"><button class="btn-edit follow-up-hr-edit" type="button" data-id="'.$hr->id.'" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen-to-square"></i></button><button class="btn-delete follow-up-hr-delete" type="button" data-id="'.$hr->id.'" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button></div>')
+                ->rawColumns(['action'])->toJson();
+        }
+        return view('follow-up.hrs', ['passcode' => FollowUpPasscode::where('key', 'shared')->first()?->passcode]);
+    }
+
+    public function searchUsers(Request $request)
+    {
+        $term = trim((string) $request->input('q', ''));
+        $admin = Auth::guard('follow_up_admin')->user();
+        $users = User::query()->where('upline_id', $admin->user_id)
+            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+            ->when($term !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->where('name', 'like', '%'.$term.'%')->orWhere('distributor_id', 'like', '%'.$term.'%')))
+            ->orderBy('name')->limit(20)->get(['id', 'name', 'distributor_id']);
+        return response()->json(['results' => $users->map(fn (User $user) => [
+            'id' => $user->id, 'text' => $user->name.' ('.$user->distributor_id.')',
+            'name' => $user->name, 'distributor_id' => $user->distributor_id,
+        ])->all()]);
+    }
+
+    public function store(Request $request)
+    {
+        $admin = Auth::guard('follow_up_admin')->user();
+        $data = $this->validateUser($request, $admin);
+        try {
+            $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $data['user_id']]);
+        } catch (UniqueConstraintViolationException $e) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
+        }
+        return response()->json(['message' => 'HR added.', 'data' => ['id' => $hr->id]], 201);
+    }
+
+    public function show(FollowUpHr $hr)
+    {
+        $this->authorizeHr($hr);
+        $hr->load('user');
+        return response()->json(['data' => ['id' => $hr->id, 'user_id' => $hr->user_id,
+            'user_name' => $hr->user?->name, 'distributor_id' => $hr->user?->distributor_id]]);
+    }
+
+    public function update(Request $request, FollowUpHr $hr)
+    {
+        $this->authorizeHr($hr);
+        $admin = Auth::guard('follow_up_admin')->user();
+        $data = $this->validateUser($request, $admin, $hr);
+        try {
+            $hr->update(['user_id' => $data['user_id']]);
+        } catch (UniqueConstraintViolationException $e) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
+        }
+        return response()->json(['message' => 'HR updated.']);
+    }
+
+    public function destroy(FollowUpHr $hr)
+    {
+        $this->authorizeHr($hr);
+        $hr->delete();
+        return response()->json(['message' => 'HR deleted.']);
+    }
+
+    private function authorizeHr(FollowUpHr $hr): void
+    {
+        abort_unless($hr->follow_up_admin_id === Auth::guard('follow_up_admin')->id(), 404);
+    }
+
+    private function validateUser(Request $request, FollowUpAdmin $admin, ?FollowUpHr $hr = null): array
+    {
+        $data = $request->validate(['user_id' => ['required', 'integer']]);
+        $user = User::query()->whereKey($data['user_id'])->where('upline_id', $admin->user_id)
+            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')->first();
+        if (! $user) {
+            throw ValidationException::withMessages(['user_id' => 'Select a user directly under this admin.']);
+        }
+        if (FollowUpHr::query()->where('follow_up_admin_id', $admin->id)->where('user_id', $user->id)
+            ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already assigned as HR.']);
+        }
+        return $data;
+    }
+}
