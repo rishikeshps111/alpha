@@ -14,6 +14,8 @@
     { "key": "distributor_id", "value": "" },
     { "key": "password", "value": "" },
     { "key": "draw_date", "value": "" },
+    { "key": "history_month", "value": "" },
+    { "key": "history_date", "value": "" },
     { "key": "game_id", "value": "1" },
     { "key": "draw_id", "value": "" }
   ],
@@ -44,6 +46,15 @@
         "header": [{ "key": "Accept", "value": "application/json" }],
         "url": { "raw": "{{base_url}}/lucky-draws/next-date?game_id={{game_id}}", "host": ["{{base_url}}"], "path": ["lucky-draws", "next-date"], "query": [{ "key": "game_id", "value": "{{game_id}}", "description": "Required enabled Lucky Draw game ID" }] },
         "description": "Returns only data.date in YYYY-MM-DD for the next pending draw whose time has not passed in Asia/Kolkata. Returns HTTP 404 when no upcoming draw exists."
+      }
+    },
+    {
+      "name": "Winners History",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": { "raw": "{{base_url}}/lucky-draws/winners-history?month={{history_month}}&date={{history_date}}", "host": ["{{base_url}}"], "path": ["lucky-draws", "winners-history"], "query": [{ "key": "month", "value": "{{history_month}}", "description": "Optional YYYY-MM; blank uses current Asia/Kolkata month" }, { "key": "date", "value": "{{history_date}}", "description": "Optional YYYY-MM-DD within the selected month" }] },
+        "description": "Returns all completed Lucky Draw winners in the selected month, newest first. Empty months return data: [] with HTTP 200. Requires a bearer token."
       }
     },
     {

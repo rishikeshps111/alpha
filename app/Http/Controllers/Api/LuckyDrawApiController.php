@@ -45,6 +45,33 @@ class LuckyDrawApiController extends Controller
         return response()->json(['status' => true, 'data' => ['date' => $draw->draw_date->format('Y-m-d')]]);
     }
 
+    public function winnersHistory(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $month = $input['month'] ?? CarbonImmutable::now('Asia/Kolkata')->format('Y-m');
+        if (isset($input['date']) && substr($input['date'], 0, 7) !== $month) {
+            throw ValidationException::withMessages(['date' => 'The date must be within the selected month.']);
+        }
+
+        $firstDay = CarbonImmutable::createFromFormat('!Y-m', $month, 'Asia/Kolkata')->startOfMonth();
+        $draws = LuckyDrawSchedule::query()->with(['game', 'winner.user'])
+            ->where('status', 'completed')->whereNotNull('winner_participant_id')
+            ->whereBetween('draw_date', [$firstDay->toDateString(), $firstDay->endOfMonth()->toDateString()])
+            ->when(isset($input['date']), fn ($query) => $query->whereDate('draw_date', $input['date']))
+            ->orderByDesc('draw_date')->orderByDesc('draw_time')->orderByDesc('id')->get();
+
+        return response()->json(['status' => true, 'month' => $month, 'timezone' => 'Asia/Kolkata',
+            'data' => $draws->map(fn (LuckyDrawSchedule $draw) => [
+                'id' => $draw->id, 'game_id' => $draw->game_id, 'game_name' => $draw->game?->name,
+                'draw_date' => $draw->draw_date->format('Y-m-d'), 'draw_time' => substr($draw->draw_time, 0, 5),
+                'display_draw_at' => $draw->scheduledAt()->format('d M Y h:i a'),
+                'winner' => $this->winnerData($draw),
+            ])->all()]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'game_id' => ['nullable', 'integer', 'min:1']]);

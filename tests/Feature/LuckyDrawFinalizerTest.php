@@ -165,6 +165,66 @@ class LuckyDrawFinalizerTest extends TestCase
             ->assertOk()->assertJsonPath('data.date', '2026-12-07');
     }
 
+    public function test_winners_history_api_returns_all_games_newest_first_with_month_and_date_filters(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 09:00:00', 'Asia/Kolkata'));
+        $viewerId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($viewerId));
+        $game200 = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $game300 = LuckyDrawGame::create(['name' => '300 PV Club']);
+        $drawIds = [];
+        foreach ([
+            [$game200->id, '2026-12-03', '10:00', 'First Winner', 'D100'],
+            [$game300->id, '2026-12-05', '14:00', 'Second Winner', 'D300'],
+            [$game200->id, '2026-11-20', '11:00', 'November Winner', 'D200'],
+        ] as [$gameId, $date, $time, $name, $distributorId]) {
+            $draw = LuckyDrawSchedule::create(['game_id' => $gameId, 'draw_date' => $date, 'draw_time' => $time]);
+            $winnerId = \DB::table('users')->insertGetId(['name' => $name, 'distributor_id' => $distributorId]);
+            $winner = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $winnerId,
+                'file_path' => 'private-proof.png', 'original_filename' => 'proof.png', 'status' => 'approved']);
+            $draw->status = 'completed';
+            $draw->winner_participant_id = $winner->id;
+            $draw->save();
+            $drawIds[$name] = $draw->id;
+        }
+        LuckyDrawSchedule::create(['game_id' => $game200->id, 'draw_date' => '2026-12-06', 'draw_time' => '10:00']);
+        $noWinner = LuckyDrawSchedule::create(['game_id' => $game300->id, 'draw_date' => '2026-12-04', 'draw_time' => '10:00']);
+        $noWinner->status = 'closed_no_winner';
+        $noWinner->save();
+
+        $this->getJson('/api/lucky-draws/winners-history')->assertOk()
+            ->assertJsonPath('status', true)->assertJsonPath('month', '2026-12')
+            ->assertJsonPath('timezone', 'Asia/Kolkata')->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $drawIds['Second Winner'])
+            ->assertJsonPath('data.0.game_name', '300 PV Club')
+            ->assertJsonPath('data.0.display_draw_at', '05 Dec 2026 02:00 pm')
+            ->assertJsonPath('data.0.winner.name', 'Second Winner')
+            ->assertJsonPath('data.0.winner.distributor_id', 'D300')
+            ->assertJsonPath('data.1.id', $drawIds['First Winner'])
+            ->assertJsonMissingPath('data.0.winner.file_path');
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-12&date=2026-12-03')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.winner.name', 'First Winner');
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-11')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.winner.name', 'November Winner');
+    }
+
+    public function test_winners_history_api_handles_empty_and_invalid_filters(): void
+    {
+        $viewerId = \DB::table('users')->insertGetId(['name' => 'Viewer']);
+        $this->withoutMiddleware(\App\Http\Middleware\ApiAuth::class)->actingAs(User::findOrFail($viewerId));
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-10')
+            ->assertOk()->assertJsonPath('status', true)->assertJsonCount(0, 'data');
+        $this->getJson('/api/lucky-draws/winners-history?month=bad')
+            ->assertUnprocessable()->assertJsonValidationErrors('month');
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-12&date=2026-11-20')
+            ->assertUnprocessable()->assertJsonValidationErrors('date');
+    }
+
+    public function test_winners_history_api_requires_authentication(): void
+    {
+        $this->getJson('/api/lucky-draws/winners-history')->assertUnauthorized()->assertJsonPath('message', 'Token missing');
+    }
+
     public function test_date_lookup_returns_404_when_selected_game_has_no_draw(): void
     {
         $userId = \DB::table('users')->insertGetId(['name' => 'Applicant', 'distributor_id' => 'D100']);
