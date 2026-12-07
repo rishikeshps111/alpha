@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\LuckyDrawGame;
 use App\Models\LuckyDrawParticipant;
 use App\Models\LuckyDrawSchedule;
-use App\Services\LuckyDrawEntrySharing;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -70,13 +69,12 @@ class LuckyDrawController extends Controller
         return view('admin.lucky-draw.index', ['games' => LuckyDrawGame::orderBy('name')->get()]);
     }
 
-    public function store(Request $request, LuckyDrawEntrySharing $entrySharing)
+    public function store(Request $request)
     {
-        $schedule = DB::transaction(function () use ($request, $entrySharing) {
+        $schedule = DB::transaction(function () use ($request) {
             LuckyDrawGame::query()->whereKey($request->input('game_id'))->lockForUpdate()->first();
             $schedule = LuckyDrawSchedule::create($this->scheduleData($request));
             $schedule->refresh();
-            $entrySharing->backfillNewSchedule($schedule);
             return $schedule;
         });
         return response()->json(['message' => 'Lucky Draw schedule added.', 'data' => $schedule], 201);
@@ -105,11 +103,12 @@ class LuckyDrawController extends Controller
                 ->addColumn('user_name', fn (LuckyDrawParticipant $p) => e($p->user?->name ?? 'Unknown user'))
                 ->addColumn('uploaded_file', fn (LuckyDrawParticipant $p) => '<div class="d-flex flex-wrap gap-2"><a class="btn btn-primary btn-sm" href="'.route('admin.lucky-draw.participants.file', [$schedule, $p]).'" target="_blank" rel="noopener" title="View uploaded file"><i class="fa-solid fa-eye me-1"></i>View</a><a class="btn btn-success btn-sm" href="'.route('admin.lucky-draw.participants.file', [$schedule, $p, 'download' => 1]).'" title="Download uploaded file"><i class="fa-solid fa-download me-1"></i>Download</a></div>')
                 ->editColumn('status', fn (LuckyDrawParticipant $p) => '<span class="badge '.match ($p->status) {'approved' => 'bg-success', 'rejected' => 'bg-danger', default => 'bg-warning text-dark'}.'">'.ucfirst($p->status).'</span>')
-                ->addColumn('action', fn (LuckyDrawParticipant $p) => $p->status === 'pending' && $schedule->status === 'pending' && $schedule->scheduledAt()->isFuture()
-                    ? '<div class="action-btns"><button class="btn-edit participant-review" data-id="'.$p->id.'" data-status="approved" title="Approve" aria-label="Approve"><i class="fa-solid fa-check"></i></button><button class="btn-delete participant-review" data-id="'.$p->id.'" data-status="rejected" title="Reject" aria-label="Reject"><i class="fa-solid fa-xmark"></i></button></div>' : '')
+                ->addColumn('action', fn (LuckyDrawParticipant $p) => '<div class="action-btns">'.($p->status === 'pending' && $schedule->status === 'pending' && $schedule->scheduledAt()->isFuture()
+                    ? '<button class="btn-edit participant-review" data-id="'.$p->id.'" data-status="approved" title="Approve" aria-label="Approve"><i class="fa-solid fa-check"></i></button><button class="btn-delete participant-review" data-id="'.$p->id.'" data-status="rejected" title="Reject" aria-label="Reject"><i class="fa-solid fa-xmark"></i></button>' : '')
+                    .((int) $schedule->winner_participant_id === $p->id ? '' : '<button class="btn-delete participant-delete" data-id="'.$p->id.'" title="Delete participant" aria-label="Delete participant"><i class="fa-solid fa-trash"></i></button>').'</div>')
                 ->rawColumns(['uploaded_file', 'status', 'action'])->toJson();
         }
-        return view('admin.lucky-draw.participants', ['schedule' => $schedule->load('game')]);
+        return view('admin.lucky-draw.participants', ['schedule' => $schedule->load(['game', 'winner.user'])]);
     }
 
     public function reviewParticipant(Request $request, LuckyDrawSchedule $schedule, LuckyDrawParticipant $participant)
@@ -126,6 +125,23 @@ class LuckyDrawController extends Controller
         });
         if ($error) return response()->json(['message' => $error], 422);
         return response()->json(['message' => 'Participant '.($data['status'] === 'approved' ? 'approved.' : 'rejected.')]);
+    }
+
+    public function destroyParticipant(LuckyDrawSchedule $schedule, LuckyDrawParticipant $participant)
+    {
+        abort_unless($participant->schedule_id === $schedule->id, 404);
+        $filePath = DB::transaction(function () use ($schedule, $participant) {
+            $lockedSchedule = LuckyDrawSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+            $lockedParticipant = LuckyDrawParticipant::query()->lockForUpdate()->findOrFail($participant->id);
+            if ((int) $lockedSchedule->winner_participant_id === $lockedParticipant->id) {
+                throw ValidationException::withMessages(['participant' => 'The winning participant cannot be deleted.']);
+            }
+            $filePath = $lockedParticipant->file_path;
+            $lockedParticipant->delete();
+            return $filePath;
+        });
+        if (! LuckyDrawParticipant::where('file_path', $filePath)->exists()) Storage::disk('local')->delete($filePath);
+        return response()->json(['message' => 'Participant deleted.']);
     }
 
     public function participantFile(Request $request, LuckyDrawSchedule $schedule, LuckyDrawParticipant $participant)

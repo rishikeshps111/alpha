@@ -77,12 +77,7 @@ class LuckyDrawApiController extends Controller
         $path = null;
         try {
             $participant = DB::transaction(function () use ($request, $schedule, $user, $now, &$path) {
-                LuckyDrawGame::query()->orderBy('id')->lockForUpdate()->get(['id']);
-                $draws = LuckyDrawSchedule::query()->with('game')
-                    ->whereDate('draw_date', $schedule->draw_date->format('Y-m-d'))
-                    ->orderBy('id')->lockForUpdate()->get();
-                $draw = $draws->firstWhere('id', $schedule->id);
-                if (! $draw) abort(404);
+                $draw = LuckyDrawSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
                 if (! $draw->game()->where('is_enabled', true)->exists() || $draw->status !== 'pending' || $draw->scheduledAt()->lessThanOrEqualTo($now)) {
                     throw ValidationException::withMessages(['draw' => 'This Lucky Draw is closed for entries.']);
                 }
@@ -93,14 +88,6 @@ class LuckyDrawApiController extends Controller
                 if (! $path) throw ValidationException::withMessages(['file' => 'Unable to save the uploaded file.']);
                 $participant = $draw->participants()->create(['user_id' => $user->id, 'file_path' => $path,
                     'original_filename' => $request->file('file')->getClientOriginalName(), 'status' => 'pending']);
-                foreach ($draws as $other) {
-                    if ($other->id === $draw->id || ! $other->game?->is_enabled || $other->status !== 'pending' || $other->scheduledAt()->lessThanOrEqualTo($now)) continue;
-                    $other->participants()->firstOrCreate(['user_id' => $user->id], [
-                        'file_path' => $path,
-                        'original_filename' => $participant->original_filename,
-                        'status' => 'pending',
-                    ]);
-                }
                 return $participant;
             });
         } catch (UniqueConstraintViolationException $e) {

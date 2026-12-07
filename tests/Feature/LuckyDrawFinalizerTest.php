@@ -27,6 +27,13 @@ class LuckyDrawFinalizerTest extends TestCase
         Schema::create('admins', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('email'); $table->string('password'); $table->timestamps();
         });
+        Schema::create('site_settings', function (Blueprint $table) {
+            $table->id(); $table->string('logo')->nullable(); $table->string('favicon')->nullable(); $table->timestamps();
+        });
+        \DB::table('site_settings')->insert(['logo' => '', 'favicon' => '']);
+        Schema::create('notifications', function (Blueprint $table) {
+            $table->id(); $table->boolean('is_read')->default(false); $table->timestamps();
+        });
         Schema::create('lucky_draw_games', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->boolean('is_enabled')->default(true); $table->timestamps();
         });
@@ -49,7 +56,8 @@ class LuckyDrawFinalizerTest extends TestCase
     {
         CarbonImmutable::setTestNow();
         Schema::dropIfExists('lucky_draw_participants'); Schema::dropIfExists('lucky_draw_schedules');
-        Schema::dropIfExists('lucky_draw_games'); Schema::dropIfExists('admins'); Schema::dropIfExists('users');
+        Schema::dropIfExists('lucky_draw_games'); Schema::dropIfExists('notifications'); Schema::dropIfExists('site_settings');
+        Schema::dropIfExists('admins'); Schema::dropIfExists('users');
         parent::tearDown();
     }
 
@@ -418,6 +426,78 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertDatabaseMissing('lucky_draw_participants', ['schedule_id' => $draw->id]);
     }
 
+    public function test_admin_deletes_participant_and_preserves_shared_upload(): void
+    {
+        Storage::fake('local');
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $other = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-11', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        Storage::disk('local')->put('lucky-draw/shared.png', 'shared');
+        Storage::disk('local')->put('lucky-draw/unique.png', 'unique');
+        $shared = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId,
+            'file_path' => 'lucky-draw/shared.png', 'original_filename' => 'shared.png', 'status' => 'approved']);
+        $otherUserId = \DB::table('users')->insertGetId(['name' => 'Other']);
+        $unique = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $otherUserId,
+            'file_path' => 'lucky-draw/unique.png', 'original_filename' => 'unique.png', 'status' => 'pending']);
+        LuckyDrawParticipant::create(['schedule_id' => $other->id, 'user_id' => $userId,
+            'file_path' => 'lucky-draw/shared.png', 'original_filename' => 'shared.png', 'status' => 'pending']);
+
+        $this->deleteJson('/admin/lucky-draw/'.$draw->id.'/participants/'.$shared->id)->assertOk();
+        $this->assertDatabaseMissing('lucky_draw_participants', ['id' => $shared->id]);
+        Storage::disk('local')->assertExists('lucky-draw/shared.png');
+        $this->deleteJson('/admin/lucky-draw/'.$draw->id.'/participants/'.$unique->id)->assertOk();
+        $this->assertDatabaseMissing('lucky_draw_participants', ['id' => $unique->id]);
+        Storage::disk('local')->assertMissing('lucky-draw/unique.png');
+        $this->assertDatabaseHas('lucky_draw_participants', ['schedule_id' => $other->id, 'user_id' => $userId]);
+    }
+
+    public function test_completed_draw_shows_winner_details_and_blocks_winner_deletion(): void
+    {
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Winner', 'distributor_id' => 'D100']);
+        $winner = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId,
+            'file_path' => 'lucky-draw/winner.png', 'original_filename' => 'winner.png', 'status' => 'approved']);
+        $draw->status = 'completed';
+        $draw->winner_participant_id = $winner->id;
+        $draw->save();
+
+        $this->get('/admin/lucky-draw/'.$draw->id.'/participants')->assertOk()
+            ->assertSee('Winner Details')->assertSee('D100')->assertSee('View uploaded file')->assertSee('Download uploaded file');
+        $rows = $this->getJson('/admin/lucky-draw/'.$draw->id.'/participants?draw=1&start=0&length=10',
+            ['X-Requested-With' => 'XMLHttpRequest'])->assertOk();
+        $this->assertStringNotContainsString('participant-delete', $rows->json('data.0.action'));
+        $this->deleteJson('/admin/lucky-draw/'.$draw->id.'/participants/'.$winner->id)
+            ->assertUnprocessable()->assertJsonValidationErrors('participant');
+        $this->assertDatabaseHas('lucky_draw_participants', ['id' => $winner->id]);
+        $this->assertSame($winner->id, $draw->fresh()->winner_participant_id);
+    }
+
+    public function test_participant_list_shows_delete_action_and_no_winner_result(): void
+    {
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $draw = LuckyDrawSchedule::create(['game_id' => $game->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
+        $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        $participant = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId,
+            'file_path' => 'lucky-draw/proof.png', 'original_filename' => 'proof.png', 'status' => 'rejected']);
+        $draw->status = 'closed_no_winner';
+        $draw->save();
+
+        $this->get('/admin/lucky-draw/'.$draw->id.'/participants')->assertOk()->assertSee('No winner');
+        $response = $this->getJson('/admin/lucky-draw/'.$draw->id.'/participants?draw=1&start=0&length=10',
+            ['X-Requested-With' => 'XMLHttpRequest'])->assertOk();
+        $this->assertStringContainsString('participant-delete', $response->json('data.0.action'));
+        $this->deleteJson('/admin/lucky-draw/999/participants/'.$participant->id)->assertNotFound();
+        $this->assertDatabaseHas('lucky_draw_participants', ['id' => $participant->id]);
+    }
+
     public function test_draw_detail_returns_display_date_and_time_left(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2034-12-27 00:00:00', 'Asia/Kolkata'));
@@ -468,7 +548,7 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertSame(0, LuckyDrawSchedule::count());
     }
 
-    public function test_upload_joins_other_open_draws_on_the_same_date_with_one_file(): void
+    public function test_upload_joins_only_selected_draw(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
         Storage::fake('local');
@@ -484,16 +564,15 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->postJson('/api/lucky-draws/'.$target->id.'/entries', ['file' => UploadedFile::fake()->image('proof.png')])
             ->assertCreated()->assertJsonPath('data.schedule_id', $target->id);
         $entries = LuckyDrawParticipant::orderBy('schedule_id')->get();
-        $this->assertSame([$target->id, $other->id], $entries->pluck('schedule_id')->all());
+        $this->assertSame([$target->id], $entries->pluck('schedule_id')->all());
         $this->assertSame('pending', $entries[0]->status);
-        $this->assertSame('pending', $entries[1]->status);
-        $this->assertSame($entries[0]->file_path, $entries[1]->file_path);
         Storage::disk('local')->assertExists($entries[0]->file_path);
+        $this->assertFalse($entries->contains('schedule_id', $other->id));
         $this->assertFalse($entries->contains('schedule_id', $ended->id));
         $this->assertFalse($entries->contains('schedule_id', $nextDay->id));
     }
 
-    public function test_upload_preserves_existing_same_date_file_and_approval(): void
+    public function test_upload_preserves_separate_entry_in_other_draw(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
         Storage::fake('local');
@@ -513,7 +592,7 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertNotSame($existing->file_path, $target->participants()->firstOrFail()->file_path);
     }
 
-    public function test_new_admin_draw_inherits_same_date_submission_as_pending(): void
+    public function test_new_admin_draw_does_not_inherit_same_date_submission(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
         $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
@@ -529,33 +608,38 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->postJson('/admin/lucky-draw', ['game_id' => $secondGame->id, 'draw_date' => '2026-12-10',
             'draw_time' => '11:00', 'spin_speed_degrees_per_second' => 73])->assertCreated();
         $new = LuckyDrawSchedule::where('game_id', $secondGame->id)->firstOrFail();
-        $inherited = $new->participants()->firstOrFail();
-        $this->assertSame($userId, $inherited->user_id);
-        $this->assertSame('original-proof.png', $inherited->file_path);
-        $this->assertSame('pending', $inherited->status);
+        $this->assertSame(0, $new->participants()->count());
         $this->assertSame('approved', $old->participants()->firstOrFail()->status);
     }
 
-    public function test_backfill_adds_missing_entries_only_to_open_same_date_draws(): void
+    public function test_cleanup_migration_removes_copied_pending_entries_only(): void
     {
-        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Kolkata'));
         $firstGame = LuckyDrawGame::create(['name' => '200 PV Club']);
         $secondGame = LuckyDrawGame::create(['name' => '300 PV Club']);
         $source = LuckyDrawSchedule::create(['game_id' => $firstGame->id, 'draw_date' => '2026-12-10', 'draw_time' => '10:00']);
         $open = LuckyDrawSchedule::create(['game_id' => $secondGame->id, 'draw_date' => '2026-12-10', 'draw_time' => '11:00']);
         $ended = LuckyDrawSchedule::create(['game_id' => $secondGame->id, 'draw_date' => '2026-12-10', 'draw_time' => '08:00']);
+        $ended->status = 'completed';
+        $ended->save();
         $userId = \DB::table('users')->insertGetId(['name' => 'Applicant']);
+        $otherUserId = \DB::table('users')->insertGetId(['name' => 'Other']);
+        $sourcePath = 'lucky-draw/'.$source->id.'/proof.png';
         LuckyDrawParticipant::create(['schedule_id' => $source->id, 'user_id' => $userId,
-            'file_path' => 'shared-proof.png', 'original_filename' => 'shared-proof.png', 'status' => 'approved']);
+            'file_path' => $sourcePath, 'original_filename' => 'proof.png', 'status' => 'approved']);
+        LuckyDrawParticipant::create(['schedule_id' => $open->id, 'user_id' => $userId,
+            'file_path' => $sourcePath, 'original_filename' => 'proof.png', 'status' => 'approved']);
+        LuckyDrawParticipant::create(['schedule_id' => $open->id, 'user_id' => $otherUserId,
+            'file_path' => 'lucky-draw/'.$open->id.'/own.png', 'original_filename' => 'own.png', 'status' => 'pending']);
+        LuckyDrawParticipant::create(['schedule_id' => $ended->id, 'user_id' => $userId,
+            'file_path' => $sourcePath, 'original_filename' => 'proof.png', 'status' => 'approved']);
 
-        $migration = require base_path('database/migrations/2026_12_04_000000_backfill_lucky_draw_same_day_entries.php');
+        $migration = require base_path('database/migrations/2026_12_05_000000_remove_copied_lucky_draw_entries.php');
         $migration->up();
         $migration->up();
 
-        $this->assertSame('approved', $source->participants()->firstOrFail()->status);
-        $this->assertSame('pending', $open->participants()->firstOrFail()->status);
-        $this->assertSame('shared-proof.png', $open->participants()->firstOrFail()->file_path);
-        $this->assertSame(0, $ended->participants()->count());
-        $this->assertSame(2, LuckyDrawParticipant::count());
+        $this->assertSame(1, $source->participants()->count());
+        $this->assertSame([$otherUserId], $open->participants()->pluck('user_id')->all());
+        $this->assertSame(1, $ended->participants()->count());
+        $this->assertSame(3, LuckyDrawParticipant::count());
     }
 }

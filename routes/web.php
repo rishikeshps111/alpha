@@ -162,6 +162,7 @@ Route::prefix('admin')->group(function () {
         Route::post('/lucky-draw', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'store'])->name('lucky-draw.store');
         Route::get('/lucky-draw/{schedule}/participants', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'participants'])->name('lucky-draw.participants');
         Route::patch('/lucky-draw/{schedule}/participants/{participant}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'reviewParticipant'])->name('lucky-draw.participants.review');
+        Route::delete('/lucky-draw/{schedule}/participants/{participant}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'destroyParticipant'])->name('lucky-draw.participants.destroy');
         Route::get('/lucky-draw/{schedule}/participants/{participant}/file', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'participantFile'])->name('lucky-draw.participants.file');
         Route::get('/lucky-draw/{schedule}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'show'])->name('lucky-draw.show');
         Route::put('/lucky-draw/{schedule}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'update'])->name('lucky-draw.update');
