@@ -69,6 +69,40 @@ class LuckyDrawController extends Controller
         return view('admin.lucky-draw.index', ['games' => LuckyDrawGame::orderBy('name')->get()]);
     }
 
+    public function winnersHistory(Request $request)
+    {
+        $input = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $month = $input['month'] ?? CarbonImmutable::now('Asia/Kolkata')->format('Y-m');
+        if (isset($input['date']) && substr($input['date'], 0, 7) !== $month) {
+            throw ValidationException::withMessages(['date' => 'The date must be within the selected month.']);
+        }
+
+        if ($request->ajax()) {
+            $firstDay = CarbonImmutable::createFromFormat('!Y-m', $month, 'Asia/Kolkata')->startOfMonth();
+            $query = LuckyDrawSchedule::query()->with(['game', 'winner.user'])
+                ->select('lucky_draw_schedules.*')
+                ->where('status', 'completed')->whereNotNull('winner_participant_id')
+                ->whereBetween('draw_date', [$firstDay->toDateString(), $firstDay->endOfMonth()->toDateString()])
+                ->when(isset($input['date']), fn ($query) => $query->whereDate('draw_date', $input['date']))
+                ->orderByDesc('draw_date')->orderByDesc('draw_time')->orderByDesc('id');
+
+            return datatables()->eloquent($query)->addIndexColumn()
+                ->addColumn('game_name', fn (LuckyDrawSchedule $schedule) => e($schedule->game?->name ?? 'Deleted game'))
+                ->editColumn('draw_date', fn (LuckyDrawSchedule $schedule) => $schedule->draw_date->format('d-m-Y'))
+                ->editColumn('draw_time', fn (LuckyDrawSchedule $schedule) => date('h:i A', strtotime($schedule->draw_time)))
+                ->addColumn('winner_name', fn (LuckyDrawSchedule $schedule) => e($schedule->winner?->user?->name ?? 'Unknown user'))
+                ->addColumn('distributor_id', fn (LuckyDrawSchedule $schedule) => e($schedule->winner?->user?->distributor_id ?? 'N/A'))
+                ->addColumn('uploaded_file', fn (LuckyDrawSchedule $schedule) => '<div class="d-flex flex-wrap gap-2"><a class="btn btn-primary btn-sm" href="'.route('admin.lucky-draw.participants.file', [$schedule, $schedule->winner]).'" target="_blank" rel="noopener" title="View uploaded file"><i class="fa-solid fa-eye me-1"></i>View</a><a class="btn btn-success btn-sm" href="'.route('admin.lucky-draw.participants.file', [$schedule, $schedule->winner, 'download' => 1]).'" title="Download uploaded file"><i class="fa-solid fa-download me-1"></i>Download</a></div>')
+                ->addColumn('action', fn (LuckyDrawSchedule $schedule) => '<a class="btn-view" href="'.route('admin.lucky-draw.participants', $schedule).'" title="View draw and participants" aria-label="View draw and participants"><i class="fa-solid fa-eye"></i></a>')
+                ->rawColumns(['uploaded_file', 'action'])->toJson();
+        }
+
+        return view('admin.lucky-draw.winners-history', ['month' => $month]);
+    }
+
     public function store(Request $request)
     {
         $schedule = DB::transaction(function () use ($request) {

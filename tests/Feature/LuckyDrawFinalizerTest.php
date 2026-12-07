@@ -498,6 +498,57 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertDatabaseHas('lucky_draw_participants', ['id' => $participant->id]);
     }
 
+    public function test_winners_history_filters_by_month_and_exact_draw_date(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 09:00:00', 'Asia/Kolkata'));
+        $adminId = \DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret']);
+        $this->actingAs(Admin::findOrFail($adminId), 'admin');
+        $game200 = LuckyDrawGame::create(['name' => '200 PV Club']);
+        $game300 = LuckyDrawGame::create(['name' => '300 PV Club']);
+
+        foreach ([
+            [$game200->id, '2026-12-03', '10:00', 'First Winner', 'D100'],
+            [$game300->id, '2026-12-05', '14:00', 'Second Winner', 'D300'],
+            [$game200->id, '2026-11-20', '11:00', 'November Winner', 'D200'],
+        ] as [$gameId, $date, $time, $name, $distributorId]) {
+            $draw = LuckyDrawSchedule::create(['game_id' => $gameId, 'draw_date' => $date, 'draw_time' => $time]);
+            $userId = \DB::table('users')->insertGetId(['name' => $name, 'distributor_id' => $distributorId]);
+            $winner = LuckyDrawParticipant::create(['schedule_id' => $draw->id, 'user_id' => $userId,
+                'file_path' => 'lucky-draw/'.$draw->id.'/proof.png', 'original_filename' => 'proof.png', 'status' => 'approved']);
+            $draw->status = 'completed';
+            $draw->winner_participant_id = $winner->id;
+            $draw->save();
+        }
+        $pending = LuckyDrawSchedule::create(['game_id' => $game200->id, 'draw_date' => '2026-12-06', 'draw_time' => '10:00']);
+        $noWinner = LuckyDrawSchedule::create(['game_id' => $game300->id, 'draw_date' => '2026-12-04', 'draw_time' => '10:00']);
+        $noWinner->status = 'closed_no_winner';
+        $noWinner->save();
+        $completedWithoutWinner = LuckyDrawSchedule::create(['game_id' => $game200->id, 'draw_date' => '2026-12-02', 'draw_time' => '10:00']);
+        $completedWithoutWinner->status = 'completed';
+        $completedWithoutWinner->save();
+
+        $this->get('/admin/lucky-draw/winners-history')->assertOk()
+            ->assertSee('Winners History')->assertSee('winnerMonth')->assertSee('winnerDate');
+        $headers = ['X-Requested-With' => 'XMLHttpRequest'];
+        $december = $this->getJson('/admin/lucky-draw/winners-history?draw=1&start=0&length=10&month=2026-12', $headers)->assertOk();
+        $december->assertJsonPath('recordsFiltered', 2)
+            ->assertJsonPath('data.0.winner_name', 'Second Winner')
+            ->assertJsonPath('data.0.game_name', '300 PV Club')
+            ->assertJsonPath('data.0.distributor_id', 'D300')
+            ->assertJsonPath('data.1.winner_name', 'First Winner');
+        $this->getJson('/admin/lucky-draw/winners-history?draw=5&start=0&length=10', $headers)
+            ->assertOk()->assertJsonPath('recordsFiltered', 2);
+        $this->assertStringContainsString('/participants/', $december->json('data.0.uploaded_file'));
+        $this->assertStringContainsString('/participants', $december->json('data.0.action'));
+        $this->getJson('/admin/lucky-draw/winners-history?draw=2&start=0&length=10&month=2026-12&date=2026-12-03', $headers)
+            ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.winner_name', 'First Winner');
+        $this->getJson('/admin/lucky-draw/winners-history?draw=3&start=0&length=10&month=2026-11', $headers)
+            ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.winner_name', 'November Winner');
+        $this->getJson('/admin/lucky-draw/winners-history?draw=4&start=0&length=10&month=2026-12&date=2026-11-20', $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('date');
+        $this->assertSame('pending', $pending->fresh()->status);
+    }
+
     public function test_draw_detail_returns_display_date_and_time_left(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2034-12-27 00:00:00', 'Asia/Kolkata'));

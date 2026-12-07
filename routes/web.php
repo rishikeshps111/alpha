@@ -158,6 +158,7 @@ Route::prefix('admin')->group(function () {
         Route::get('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'showGame'])->name('lucky-draw.games.show');
         Route::put('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'updateGame'])->name('lucky-draw.games.update');
         Route::delete('/lucky-draw/settings/{game}', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'destroyGame'])->name('lucky-draw.games.destroy');
+        Route::get('/lucky-draw/winners-history', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'winnersHistory'])->name('lucky-draw.winners-history');
         Route::get('/lucky-draw', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'index'])->name('lucky-draw.index');
         Route::post('/lucky-draw', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'store'])->name('lucky-draw.store');
         Route::get('/lucky-draw/{schedule}/participants', [\App\Http\Controllers\Admin\LuckyDrawController::class, 'participants'])->name('lucky-draw.participants');

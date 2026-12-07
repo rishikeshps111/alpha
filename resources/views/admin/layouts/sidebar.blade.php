@@ -40,6 +40,7 @@
               <ul id="lucky-draw-nav" class="nav-content collapse sub-menu {{ request()->routeIs('admin.lucky-draw.*') ? 'show' : '' }}" data-bs-parent="#sidebar-nav">
                 <li><a href="{{ route('admin.lucky-draw.settings') }}" class="{{ request()->routeIs('admin.lucky-draw.settings') || request()->routeIs('admin.lucky-draw.games.update') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Lucky Draw Settings</span></a></li>
                 <li><a href="{{ route('admin.lucky-draw.index') }}" class="{{ request()->routeIs('admin.lucky-draw.index', 'admin.lucky-draw.show', 'admin.lucky-draw.participants') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Manage Lucky Draw</span></a></li>
+                <li><a href="{{ route('admin.lucky-draw.winners-history') }}" class="{{ request()->routeIs('admin.lucky-draw.winners-history') ? 'active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Winners History</span></a></li>
               </ul>
             </li>
 
