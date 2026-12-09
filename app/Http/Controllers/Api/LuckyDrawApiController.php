@@ -50,6 +50,7 @@ class LuckyDrawApiController extends Controller
         $input = $request->validate([
             'month' => ['nullable', 'date_format:Y-m'],
             'date' => ['nullable', 'date_format:Y-m-d'],
+            'game_id' => ['nullable', 'integer', 'min:1'],
         ]);
         $month = $input['month'] ?? CarbonImmutable::now('Asia/Kolkata')->format('Y-m');
         if (isset($input['date']) && substr($input['date'], 0, 7) !== $month) {
@@ -61,6 +62,7 @@ class LuckyDrawApiController extends Controller
             ->where('status', 'completed')->whereNotNull('winner_participant_id')
             ->whereBetween('draw_date', [$firstDay->toDateString(), $firstDay->endOfMonth()->toDateString()])
             ->when(isset($input['date']), fn ($query) => $query->whereDate('draw_date', $input['date']))
+            ->when(isset($input['game_id']), fn ($query) => $query->where('game_id', $input['game_id']))
             ->orderByDesc('draw_date')->orderByDesc('draw_time')->orderByDesc('id')->get();
 
         return response()->json(['status' => true, 'month' => $month, 'timezone' => 'Asia/Kolkata',

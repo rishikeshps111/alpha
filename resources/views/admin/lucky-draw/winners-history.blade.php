@@ -11,6 +11,10 @@
                         class="form-control" value="{{ $month }}"></div>
                 <div class="col-md-3"><label for="winnerDate">Date</label><input id="winnerDate" type="date"
                         class="form-control"></div>
+                <div class="col-md-3"><label for="winnerGame">Lucky Draw</label><select id="winnerGame"
+                        class="form-select shadow-none"><option value="">All Lucky Draws</option>@foreach($games as $game)
+                            <option value="{{ $game->id }}">{{ $game->name }}</option>@endforeach
+                    </select></div>
                 <div class="col-md-2"><button id="clearWinnerFilters" type="button" class="btn btn-outline-secondary">Clear
                         filters</button></div>
             </div>
@@ -43,7 +47,7 @@
     <script>
         $(function () {
             const defaultMonth = @json($month);
-            const month = $('#winnerMonth'), date = $('#winnerDate');
+            const month = $('#winnerMonth'), date = $('#winnerDate'), game = $('#winnerGame');
             function limitDateToMonth() {
                 const selected = month.val();
                 if (!selected) return;
@@ -54,7 +58,7 @@
             limitDateToMonth();
             const table = $('#winnersTable').DataTable({
                 processing: true, serverSide: true,
-                ajax: { url: @json(route('admin.lucky-draw.winners-history')), data: d => { d.month = month.val(); d.date = date.val(); } },
+                ajax: { url: @json(route('admin.lucky-draw.winners-history')), data: d => { d.month = month.val(); d.date = date.val(); d.game_id = game.val(); } },
                 order: [[2, 'desc']],
                 columnDefs: [{ targets: [0, 4], className: 'text-center' }],
                 columns: [
@@ -67,7 +71,8 @@
             });
             month.on('change', () => { if (!month.val()) month.val(defaultMonth); limitDateToMonth(); table.ajax.reload(); });
             date.on('change', () => table.ajax.reload());
-            $('#clearWinnerFilters').on('click', () => { month.val(defaultMonth); date.val(''); limitDateToMonth(); table.ajax.reload(); });
+            game.on('change', () => table.ajax.reload());
+            $('#clearWinnerFilters').on('click', () => { month.val(defaultMonth); date.val(''); game.val(''); limitDateToMonth(); table.ajax.reload(); });
         });
     </script>
 @endsection

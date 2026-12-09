@@ -204,6 +204,10 @@ class LuckyDrawFinalizerTest extends TestCase
             ->assertJsonMissingPath('data.0.winner.file_path');
         $this->getJson('/api/lucky-draws/winners-history?month=2026-12&date=2026-12-03')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.winner.name', 'First Winner');
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-12&game_id='.$game200->id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.winner.name', 'First Winner');
+        $this->getJson('/api/lucky-draws/winners-history?month=2026-12&date=2026-12-03&game_id='.$game300->id)
+            ->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/lucky-draws/winners-history?month=2026-11')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.winner.name', 'November Winner');
     }
@@ -216,6 +220,8 @@ class LuckyDrawFinalizerTest extends TestCase
             ->assertOk()->assertJsonPath('status', true)->assertJsonCount(0, 'data');
         $this->getJson('/api/lucky-draws/winners-history?month=bad')
             ->assertUnprocessable()->assertJsonValidationErrors('month');
+        $this->getJson('/api/lucky-draws/winners-history?game_id=bad')
+            ->assertUnprocessable()->assertJsonValidationErrors('game_id');
         $this->getJson('/api/lucky-draws/winners-history?month=2026-12&date=2026-11-20')
             ->assertUnprocessable()->assertJsonValidationErrors('date');
     }
@@ -588,7 +594,8 @@ class LuckyDrawFinalizerTest extends TestCase
         $completedWithoutWinner->save();
 
         $this->get('/admin/lucky-draw/winners-history')->assertOk()
-            ->assertSee('Winners History')->assertSee('winnerMonth')->assertSee('winnerDate');
+            ->assertSee('Winners History')->assertSee('winnerMonth')->assertSee('winnerDate')
+            ->assertSee('winnerGame')->assertSee('200 PV Club')->assertSee('300 PV Club');
         $headers = ['X-Requested-With' => 'XMLHttpRequest'];
         $december = $this->getJson('/admin/lucky-draw/winners-history?draw=1&start=0&length=10&month=2026-12', $headers)->assertOk();
         $december->assertJsonPath('recordsFiltered', 2)
@@ -602,6 +609,12 @@ class LuckyDrawFinalizerTest extends TestCase
         $this->assertStringContainsString('/participants', $december->json('data.0.action'));
         $this->getJson('/admin/lucky-draw/winners-history?draw=2&start=0&length=10&month=2026-12&date=2026-12-03', $headers)
             ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.winner_name', 'First Winner');
+        $this->getJson('/admin/lucky-draw/winners-history?draw=6&start=0&length=10&month=2026-12&game_id='.$game300->id, $headers)
+            ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.winner_name', 'Second Winner');
+        $this->getJson('/admin/lucky-draw/winners-history?draw=7&start=0&length=10&month=2026-12&date=2026-12-03&game_id='.$game300->id, $headers)
+            ->assertOk()->assertJsonPath('recordsFiltered', 0);
+        $this->getJson('/admin/lucky-draw/winners-history?draw=8&start=0&length=10&game_id=bad', $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('game_id');
         $this->getJson('/admin/lucky-draw/winners-history?draw=3&start=0&length=10&month=2026-11', $headers)
             ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.winner_name', 'November Winner');
         $this->getJson('/admin/lucky-draw/winners-history?draw=4&start=0&length=10&month=2026-12&date=2026-11-20', $headers)

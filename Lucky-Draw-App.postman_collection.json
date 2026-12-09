@@ -53,8 +53,8 @@
       "request": {
         "method": "GET",
         "header": [{ "key": "Accept", "value": "application/json" }],
-        "url": { "raw": "{{base_url}}/lucky-draws/winners-history?month={{history_month}}&date={{history_date}}", "host": ["{{base_url}}"], "path": ["lucky-draws", "winners-history"], "query": [{ "key": "month", "value": "{{history_month}}", "description": "Optional YYYY-MM; blank uses current Asia/Kolkata month" }, { "key": "date", "value": "{{history_date}}", "description": "Optional YYYY-MM-DD within the selected month" }] },
-        "description": "Returns all completed Lucky Draw winners in the selected month, newest first. Empty months return data: [] with HTTP 200. Requires a bearer token."
+        "url": { "raw": "{{base_url}}/lucky-draws/winners-history?month={{history_month}}&date={{history_date}}&game_id={{game_id}}", "host": ["{{base_url}}"], "path": ["lucky-draws", "winners-history"], "query": [{ "key": "month", "value": "{{history_month}}", "description": "Optional YYYY-MM; blank uses current Asia/Kolkata month" }, { "key": "date", "value": "{{history_date}}", "description": "Optional YYYY-MM-DD within the selected month" }, { "key": "game_id", "value": "{{game_id}}", "description": "Optional Lucky Draw game ID; omit to include all games" }] },
+        "description": "Returns completed Lucky Draw winners for the selected month, date, and optional game_id, newest first. Empty results return data: [] with HTTP 200. Requires a bearer token."
       }
     },
     {
