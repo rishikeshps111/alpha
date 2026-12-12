@@ -6,7 +6,11 @@ use App\Models\Admin;
 use App\Models\FollowUpAdmin;
 use App\Models\FollowUpFile;
 use App\Models\FollowUpHr;
+use App\Models\FollowUpHrAssignment;
+use App\Models\FollowUpHrLine;
+use App\Models\FollowUpHrTeamPv;
 use App\Models\FollowUpPasscode;
+use App\Models\FollowUpProgramEnrollment;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +24,7 @@ class FollowUpModuleTest extends TestCase
     {
         parent::setUp();
         Schema::create('users', function (Blueprint $table) {
-            $table->id(); $table->string('name'); $table->string('distributor_id')->nullable(); $table->unsignedBigInteger('upline_id')->nullable(); $table->timestamps();
+            $table->id(); $table->string('name'); $table->string('phone')->nullable(); $table->string('whatsapp_no')->nullable(); $table->string('distributor_id')->nullable(); $table->unsignedBigInteger('upline_id')->nullable(); $table->timestamps();
         });
         Schema::create('admins', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('email'); $table->string('password'); $table->unsignedBigInteger('role_id')->nullable(); $table->timestamps();
@@ -41,10 +45,28 @@ class FollowUpModuleTest extends TestCase
         (require base_path('database/migrations/2026_12_07_000001_add_follow_up_admin_passcode_hash.php'))->up();
         (require base_path('database/migrations/2026_12_07_000002_create_follow_up_hrs_table.php'))->up();
         (require base_path('database/migrations/2026_12_07_000003_add_follow_up_hr_passcodes.php'))->up();
+        (require base_path('database/migrations/2026_12_09_000000_create_follow_up_hr_assignments_table.php'))->up();
+        (require base_path('database/migrations/2026_12_09_000001_add_group_links_to_follow_up_hrs.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000000_add_prime_meeting_link_to_follow_up_hrs.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000001_create_follow_up_hr_lines_table.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000002_create_follow_up_hr_team_pvs.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000003_add_days_to_follow_up_hr_team_pv_members.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->up();
+        (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->up();
+        (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->up();
     }
 
     protected function tearDown(): void
     {
+        (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->down();
+        (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->down();
+        (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->down();
+        (require base_path('database/migrations/2026_12_11_000003_add_days_to_follow_up_hr_team_pv_members.php'))->down();
+        (require base_path('database/migrations/2026_12_11_000002_create_follow_up_hr_team_pvs.php'))->down();
+        (require base_path('database/migrations/2026_12_11_000001_create_follow_up_hr_lines_table.php'))->down();
+        (require base_path('database/migrations/2026_12_11_000000_add_prime_meeting_link_to_follow_up_hrs.php'))->down();
+        (require base_path('database/migrations/2026_12_09_000001_add_group_links_to_follow_up_hrs.php'))->down();
+        (require base_path('database/migrations/2026_12_09_000000_create_follow_up_hr_assignments_table.php'))->down();
         (require base_path('database/migrations/2026_12_07_000003_add_follow_up_hr_passcodes.php'))->down();
         (require base_path('database/migrations/2026_12_07_000002_create_follow_up_hrs_table.php'))->down();
         $migration = require base_path('database/migrations/2026_12_07_000000_create_follow_up_tables.php');
@@ -58,6 +80,80 @@ class FollowUpModuleTest extends TestCase
     {
         $id = DB::table('admins')->insertGetId(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'secret', 'role_id' => 1]);
         $this->actingAs(Admin::findOrFail($id), 'admin');
+    }
+
+    private function teamPvFixture(): array
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $otherHrUser = DB::table('users')->insertGetId(['name' => 'HR Two', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
+        $firstUser = DB::table('users')->insertGetId(['name' => 'Priya', 'phone' => '9876543210', 'whatsapp_no' => '9123456789', 'distributor_id' => 'D1', 'upline_id' => $hrUser]);
+        $secondUser = DB::table('users')->insertGetId(['name' => 'Anita', 'phone' => '9000000000', 'distributor_id' => 'D2', 'upline_id' => $hrUser]);
+        $outsideUser = DB::table('users')->insertGetId(['name' => 'Outside', 'distributor_id' => 'D3', 'upline_id' => $otherHrUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
+        $otherHr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $otherHrUser, 'passcode' => 'HR-2']);
+        $line = FollowUpHrLine::create(['follow_up_hr_id' => $hr->id, 'name' => 'Line 1', 'name_key' => FollowUpHrLine::nameKey('Line 1'), 'status' => 'Active']);
+        FollowUpHrAssignment::create(['follow_up_hr_id' => $hr->id, 'user_id' => $firstUser, 'passcode' => 'PROGRAM-1']);
+        FollowUpHrAssignment::create(['follow_up_hr_id' => $hr->id, 'user_id' => $secondUser, 'passcode' => 'PROGRAM-2']);
+
+        return compact('hr', 'otherHr', 'line', 'firstUser', 'secondUser', 'outsideUser');
+    }
+
+    public function test_assigned_user_joins_and_completes_nine_days_in_order_without_duplicate_progress(): void
+    {
+        ['hr' => $hr] = $this->teamPvFixture();
+        $this->get('/follow-up/program')->assertOk()->assertSee('Enter Your Dist ID Number');
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D3'])->assertSessionHasErrors('distributor_id');
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1'])->assertRedirect(route('follow-up.program.index'));
+        $this->get('/follow-up/program')->assertOk()->assertSee('Before You Start');
+        $this->post('/follow-up/program/join')->assertRedirect(route('follow-up.program.index'));
+        $this->post('/follow-up/program/join')->assertRedirect(route('follow-up.program.index'));
+        $this->assertDatabaseCount('follow_up_program_enrollments', 1);
+        $this->get('/follow-up/program')->assertOk()->assertSee('DAY 1');
+        $this->get('/follow-up/program/day/1/completed')->assertNotFound();
+        $this->post('/follow-up/program/complete', ['day' => 2, 'passcode' => 'PROGRAM-1'])->assertSessionHasErrors('passcode');
+        $this->post('/follow-up/program/complete', ['day' => 1, 'passcode' => 'WRONG'])->assertSessionHasErrors('passcode');
+        $this->post('/follow-up/program/complete', ['day' => 1, 'passcode' => 'PROGRAM-2'])->assertSessionHasErrors('passcode');
+        for ($day = 1; $day <= 9; $day++) {
+            $this->post('/follow-up/program/complete', ['day' => (string) $day, 'passcode' => 'PROGRAM-1'])
+                ->assertRedirect(route('follow-up.program.completion', $day));
+            $this->get('/follow-up/program/day/'.$day.'/completed')->assertOk()->assertSee('DAY '.$day);
+            $this->post('/follow-up/program/complete', ['day' => $day, 'passcode' => 'PROGRAM-1'])
+                ->assertRedirect(route('follow-up.program.completion', $day));
+            $this->assertDatabaseCount('follow_up_program_completions', $day);
+            if ($day < 9) $this->get('/follow-up/program')->assertOk()->assertSee('DAY '.($day + 1));
+        }
+        $this->get('/follow-up/program')->assertRedirect(route('follow-up.program.finished'));
+        $hr->update(['prime_meeting_link' => 'https://example.test/prime', 'super_group_link' => 'https://example.test/super']);
+        $this->get('/follow-up/program/finished')->assertOk()->assertSee('DAY 9 COMPLETED!')
+            ->assertSee('https://example.test/prime')->assertSee('https://example.test/super')
+            ->assertSee('Coming soon');
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D2'])->assertRedirect(route('follow-up.program.index'));
+        $this->get('/follow-up/program/day/1/completed')->assertNotFound();
+        $this->get('/follow-up/program/finished')->assertForbidden();
+    }
+
+    public function test_program_download_uses_newest_upload_and_share_hides_private_details(): void
+    {
+        $this->teamPvFixture();
+        $this->get('/follow-up/program/share')->assertRedirect(route('follow-up.program.index'));
+        Storage::fake('local');
+        Storage::disk('local')->put('follow-up/files/first.pdf', 'first');
+        Storage::disk('local')->put('follow-up/files/latest.pdf', 'latest');
+        FollowUpFile::create(['title' => 'First', 'file_date' => '2026-12-20', 'file_path' => 'follow-up/files/first.pdf', 'original_filename' => 'first.pdf', 'mime_type' => 'application/pdf']);
+        FollowUpFile::create(['title' => 'Latest', 'file_date' => '2026-12-01', 'file_path' => 'follow-up/files/latest.pdf', 'original_filename' => 'latest.pdf', 'mime_type' => 'application/pdf']);
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1']);
+        $this->get('/follow-up/program/download')->assertForbidden();
+        $this->post('/follow-up/program/join');
+        $this->post('/follow-up/program/complete', ['day' => 1, 'passcode' => 'PROGRAM-1']);
+        $this->get('/follow-up/program/day/1/completed')->assertOk()->assertSee('Download File');
+        $this->get('/follow-up/program/download')->assertOk()->assertHeader('content-disposition', 'attachment; filename=latest.pdf');
+        $token = DB::table('follow_up_program_completions')->value('share_token');
+        $this->get('/follow-up/program/share')->assertRedirect(route('follow-up.program.share', $token));
+        $this->get('/follow-up/program/share/'.$token)->assertOk()->assertSee('DAY 1 OF 9')
+            ->assertDontSee('Dist ID')->assertDontSee('Download File')->assertDontSee('Priya');
+        $this->get('/follow-up/program/share/invalid')->assertNotFound();
     }
 
     public function test_manage_admin_uses_existing_user_and_supports_create_edit_delete(): void
@@ -113,13 +209,17 @@ class FollowUpModuleTest extends TestCase
         $this->assertTrue(Schema::hasIndex('follow_up_admins', 'follow_up_admins_passcode_hash_unique'));
     }
 
-    public function test_follow_up_admin_can_log_in_with_unique_passcode_and_log_out(): void
+    public function test_follow_up_admin_login_requires_matching_distributor_id_and_passcode_and_logout(): void
     {
         $userId = DB::table('users')->insertGetId(['name' => 'Priya', 'distributor_id' => 'D300']);
         FollowUpAdmin::create(['user_id' => $userId, 'passcode' => 'HR1001']);
         $this->get('/follow-up/hrs')->assertRedirect(route('follow-up.login'));
-        $this->post('/follow-up/login', ['passcode' => 'WRONG'])->assertSessionHasErrors('passcode');
-        $this->post('/follow-up/login', ['passcode' => 'HR1001'])->assertRedirect(route('follow-up.hrs.index'));
+        $this->get('/follow-up/login')->assertOk()->assertSee('name="distributor_id"', false);
+        $this->post('/follow-up/login', ['passcode' => 'HR1001'])->assertSessionHasErrors('distributor_id');
+        $this->post('/follow-up/login', ['distributor_id' => 'D300', 'passcode' => 'WRONG'])->assertSessionHasErrors('distributor_id');
+        $this->post('/follow-up/login', ['distributor_id' => 'OTHER', 'passcode' => 'HR1001'])->assertSessionHasErrors('distributor_id');
+        $this->get('/follow-up/hrs')->assertRedirect(route('follow-up.login'));
+        $this->post('/follow-up/login', ['distributor_id' => 'D300', 'passcode' => 'HR1001'])->assertRedirect(route('follow-up.hrs.index'));
         $this->get('/follow-up/hrs')->assertOk()->assertSee('Manage HR')->assertDontSee('File Upload');
         $this->post('/follow-up/logout')->assertRedirect(route('follow-up.login'));
         $this->get('/follow-up/hrs')->assertRedirect(route('follow-up.login'));
@@ -191,6 +291,292 @@ class FollowUpModuleTest extends TestCase
         $this->postJson('/follow-up/hrs', ['user_id' => $secondHr, 'passcode' => 'HR-OTHER'])->assertCreated();
         $this->assertDatabaseCount('follow_up_hrs', 2);
         $this->assertTrue(Schema::hasIndex('follow_up_hrs', 'follow_up_hrs_passcode_hash_unique'));
+    }
+
+    public function test_hr_login_requires_matching_distributor_and_passcode_and_logout_ends_access(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
+
+        $this->get('/follow-up/hr/check-now')->assertRedirect(route('follow-up.hr.login'));
+        $this->get('/follow-up/hr/create-new-id')->assertRedirect(route('follow-up.hr.login'));
+        $this->post('/follow-up/hr/login', ['distributor_id' => 'WRONG', 'passcode' => 'HR-1'])->assertSessionHasErrors('distributor_id');
+        $this->post('/follow-up/hr/login', ['distributor_id' => 'H1', 'passcode' => 'WRONG'])->assertSessionHasErrors('distributor_id');
+        $this->post('/follow-up/hr/login', ['distributor_id' => 'H1', 'passcode' => 'HR-1'])->assertRedirect(route('follow-up.hr.check-now'));
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Check Now')->assertSee('Harani sree')->assertSee('HR One');
+        $this->get('/follow-up/hr/create-new-id')->assertOk()->assertSee('Create New ID');
+        $this->post('/follow-up/hr/logout')->assertRedirect(route('follow-up.hr.login'));
+        $this->get('/follow-up/hr/create-new-id')->assertRedirect(route('follow-up.hr.login'));
+    }
+
+    public function test_hr_create_new_id_search_assignments_and_ownership(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $otherHrUser = DB::table('users')->insertGetId(['name' => 'HR Two', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
+        $direct = DB::table('users')->insertGetId(['name' => 'Priya', 'phone' => '9876543210', 'distributor_id' => 'D1', 'upline_id' => $hrUser]);
+        $alternate = DB::table('users')->insertGetId(['name' => 'Anita', 'phone' => '9000000000', 'distributor_id' => 'D2', 'upline_id' => $hrUser]);
+        $grandchild = DB::table('users')->insertGetId(['name' => 'Grandchild', 'distributor_id' => 'G1', 'upline_id' => $direct]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
+        $otherHr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $otherHrUser, 'passcode' => 'HR-2']);
+
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->getJson('/follow-up/hr/create-new-id/users?q=Pri')->assertOk()->assertJsonCount(1, 'results')
+            ->assertJsonPath('results.0.phone', '9876543210')->assertJsonPath('results.0.distributor_id', 'D1');
+        $this->getJson('/follow-up/hr/create-new-id/users?q=Grandchild')->assertJsonCount(0, 'results');
+        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $grandchild, 'passcode' => 'DIRECT-1'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $direct])->assertUnprocessable()->assertJsonValidationErrors('passcode');
+        $this->post('/follow-up/hr/create-new-id', ['user_id' => $direct, 'passcode' => 'DIRECT-1', 'phone' => 'spoof', 'distributor_id' => 'spoof'])
+            ->assertRedirect(route('follow-up.hr.create-new-id.index'));
+        $assignment = FollowUpHrAssignment::firstOrFail();
+        $this->assertSame($direct, $assignment->user_id);
+        $this->assertSame('DIRECT-1', $assignment->passcode);
+        $this->assertNotSame('DIRECT-1', DB::table('follow_up_hr_assignments')->value('passcode'));
+        $this->get('/follow-up/hr/create-new-id')->assertSee('Priya')->assertSee('9876543210')->assertSee('D1')->assertDontSee('spoof')
+            ->assertSee('id="userPhone" type="text" class="form-control shadow-none" placeholder="Enter Mobile Number" disabled', false)
+            ->assertSee('id="userDistributor" type="text" class="form-control shadow-none" placeholder="Enter Distributor ID" disabled', false);
+        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $direct, 'passcode' => 'OTHER'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->getJson('/follow-up/hr/create-new-id/'.$assignment->id)->assertJsonPath('data.phone', '9876543210')->assertJsonPath('data.passcode', 'DIRECT-1');
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+        $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('a', 48)]);
+        $this->put('/follow-up/hr/create-new-id/'.$assignment->id, ['user_id' => $alternate, 'passcode' => 'ALT-1'])->assertRedirect();
+        $this->assertSame($alternate, $assignment->fresh()->user_id);
+        $this->assertSame('ALT-1', $assignment->fresh()->passcode);
+        $this->assertDatabaseCount('follow_up_program_enrollments', 0);
+        $this->assertDatabaseCount('follow_up_program_completions', 0);
+        $this->withSession(['follow_up_program_assignment_id' => $assignment->id, 'follow_up_program_user_id' => $direct])
+            ->get('/follow-up/program')->assertOk()->assertSee('Enter Your Dist ID Number');
+
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->get('/follow-up/hr/create-new-id')->assertDontSee('Anita');
+        $this->getJson('/follow-up/hr/create-new-id/'.$assignment->id)->assertNotFound();
+        $this->putJson('/follow-up/hr/create-new-id/'.$assignment->id, ['user_id' => $direct])->assertNotFound();
+        $this->deleteJson('/follow-up/hr/create-new-id/'.$assignment->id)->assertNotFound();
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->delete('/follow-up/hr/create-new-id/'.$assignment->id)->assertRedirect();
+        $this->assertDatabaseCount('follow_up_hr_assignments', 0);
+    }
+
+    public function test_hr_edit_links_can_save_partial_values_reload_update_and_clear(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
+
+        $this->get('/follow-up/hr/edit')->assertRedirect(route('follow-up.hr.login'));
+        $this->put('/follow-up/hr/edit', ['super_group_link' => 'https://example.test/group'])
+            ->assertRedirect(route('follow-up.hr.login'));
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->get('/follow-up/hr/edit')->assertOk()->assertSee('Super Group link')
+            ->assertSee('Grade | Group Link')->assertSee('PR Group Link');
+        $this->put('/follow-up/hr/edit', ['super_group_link' => 'https://example.test/group'])
+            ->assertRedirect(route('follow-up.hr.edit'))->assertSessionHas('success', 'Group links saved.');
+        $this->assertDatabaseHas('follow_up_hrs', ['id' => $hr->id, 'super_group_link' => 'https://example.test/group', 'grade_group_link' => null, 'pr_group_link' => null]);
+        $this->get('/follow-up/hr/edit')->assertSee('value="https://example.test/group"', false);
+
+        $this->put('/follow-up/hr/edit', ['super_group_link' => '', 'grade_group_link' => 'https://example.test/grade', 'pr_group_link' => 'https://example.test/pr'])
+            ->assertRedirect(route('follow-up.hr.edit'));
+        $this->assertDatabaseHas('follow_up_hrs', ['id' => $hr->id, 'super_group_link' => null, 'grade_group_link' => 'https://example.test/grade', 'pr_group_link' => 'https://example.test/pr']);
+        $this->get('/follow-up/hr/edit')->assertSee('value="https://example.test/grade"', false)->assertSee('value="https://example.test/pr"', false);
+        $this->put('/follow-up/hr/edit', ['pr_group_link' => 'not a link'])->assertSessionHasErrors('pr_group_link');
+        $this->assertSame('https://example.test/pr', $hr->fresh()->pr_group_link);
+    }
+
+    public function test_hr_edit_links_are_private_to_each_hr(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $firstUser = DB::table('users')->insertGetId(['name' => 'First HR', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $secondUser = DB::table('users')->insertGetId(['name' => 'Second HR', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $first = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $firstUser, 'passcode' => 'HR-1']);
+        $second = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $secondUser, 'passcode' => 'HR-2']);
+
+        $this->actingAs($first, 'follow_up_hr');
+        $this->put('/follow-up/hr/edit', ['super_group_link' => 'https://example.test/private'])->assertRedirect();
+        $this->actingAs($second, 'follow_up_hr');
+        $this->get('/follow-up/hr/edit')->assertOk()->assertDontSee('https://example.test/private');
+        $this->put('/follow-up/hr/edit', ['pr_group_link' => 'https://example.test/second'])->assertRedirect();
+        $this->assertSame('https://example.test/private', $first->fresh()->super_group_link);
+        $this->assertNull($first->fresh()->pr_group_link);
+        $this->assertNull($second->fresh()->super_group_link);
+    }
+
+    public function test_hr_prime_meeting_link_can_be_saved_reloaded_and_cleared(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $firstUser = DB::table('users')->insertGetId(['name' => 'First HR', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $secondUser = DB::table('users')->insertGetId(['name' => 'Second HR', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $first = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $firstUser, 'passcode' => 'HR-1']);
+        $second = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $secondUser, 'passcode' => 'HR-2']);
+
+        $this->actingAs($first, 'follow_up_hr');
+        $this->get('/follow-up/hr/edit')->assertOk()->assertSee('Prime Meeting Link');
+        $this->put('/follow-up/hr/edit', ['prime_meeting_link' => 'https://example.test/prime'])
+            ->assertRedirect(route('follow-up.hr.edit'));
+        $this->assertSame('https://example.test/prime', $first->fresh()->prime_meeting_link);
+        $this->get('/follow-up/hr/edit')->assertSee('value="https://example.test/prime"', false);
+        $this->put('/follow-up/hr/edit', ['prime_meeting_link' => 'invalid-link'])->assertSessionHasErrors('prime_meeting_link');
+        $this->assertSame('https://example.test/prime', $first->fresh()->prime_meeting_link);
+
+        $this->actingAs($second, 'follow_up_hr');
+        $this->get('/follow-up/hr/edit')->assertDontSee('https://example.test/prime');
+        $this->actingAs($first, 'follow_up_hr');
+        $this->put('/follow-up/hr/edit', ['prime_meeting_link' => ''])->assertRedirect();
+        $this->assertNull($first->fresh()->prime_meeting_link);
+    }
+
+    public function test_hr_line_settings_create_edit_status_and_delete_are_separate_from_admin_lines(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
+        DB::table('lines')->insert(['line_name' => 'Line 1']);
+
+        $this->get('/follow-up/hr/line-settings')->assertRedirect(route('follow-up.hr.login'));
+        $this->post('/follow-up/hr/line-settings', ['name' => 'Line 1'])->assertRedirect(route('follow-up.hr.login'));
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->get('/follow-up/hr/line-settings')->assertOk()->assertSee('Line Settings')->assertSee('No lines added yet.');
+        $this->post('/follow-up/hr/line-settings', ['name' => '  Line 1  '])
+            ->assertRedirect(route('follow-up.hr.lines.index'));
+        $line = FollowUpHrLine::firstOrFail();
+        $this->assertSame('Line 1', $line->name);
+        $this->assertSame(FollowUpHrLine::nameKey('Line 1'), $line->name_key);
+        $this->assertSame('Active', $line->status);
+        $this->assertDatabaseCount('lines', 1);
+        $this->get('/follow-up/hr/line-settings')->assertSee('Line 1')->assertSee('Active');
+        $this->postJson('/follow-up/hr/line-settings', ['name' => 'line 1', 'status' => 'Inactive'])
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->postJson('/follow-up/hr/line-settings', ['name' => 'Line 2', 'status' => 'Unknown'])
+            ->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->put('/follow-up/hr/line-settings/'.$line->id, ['name' => 'Line A', 'status' => 'Inactive'])
+            ->assertRedirect(route('follow-up.hr.lines.index'));
+        $this->assertDatabaseHas('follow_up_hr_lines', ['id' => $line->id, 'name' => 'Line A', 'name_key' => FollowUpHrLine::nameKey('Line A'), 'status' => 'Inactive']);
+        $this->get('/follow-up/hr/line-settings')->assertSee('Line A')->assertSee('Inactive');
+        $this->delete('/follow-up/hr/line-settings/'.$line->id)->assertRedirect(route('follow-up.hr.lines.index'));
+        $this->assertDatabaseCount('follow_up_hr_lines', 0);
+        $this->assertDatabaseHas('lines', ['line_name' => 'Line 1']);
+    }
+
+    public function test_hr_line_names_are_unique_per_hr_and_other_hr_cannot_change_them(): void
+    {
+        $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
+        $firstUser = DB::table('users')->insertGetId(['name' => 'First HR', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
+        $secondUser = DB::table('users')->insertGetId(['name' => 'Second HR', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
+        $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
+        $first = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $firstUser, 'passcode' => 'HR-1']);
+        $second = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $secondUser, 'passcode' => 'HR-2']);
+
+        $this->actingAs($first, 'follow_up_hr');
+        $this->post('/follow-up/hr/line-settings', ['name' => 'Line 1'])->assertRedirect();
+        $line = FollowUpHrLine::where('follow_up_hr_id', $first->id)->firstOrFail();
+        $this->post('/follow-up/hr/line-settings', ['name' => 'Line 2'])->assertRedirect();
+        $otherLine = FollowUpHrLine::where('name', 'Line 2')->firstOrFail();
+        $this->putJson('/follow-up/hr/line-settings/'.$otherLine->id, ['name' => ' LINE 1 ', 'status' => 'Active'])
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->actingAs($second, 'follow_up_hr');
+        $this->post('/follow-up/hr/line-settings', ['name' => 'line 1'])->assertRedirect();
+        $this->get('/follow-up/hr/line-settings')->assertSee('line 1')->assertDontSee('Line 2');
+        $this->putJson('/follow-up/hr/line-settings/'.$line->id, ['name' => 'Changed'])->assertNotFound();
+        $this->deleteJson('/follow-up/hr/line-settings/'.$line->id)->assertNotFound();
+        $this->assertSame('Line 1', $line->fresh()->name);
+        $this->assertDatabaseCount('follow_up_hr_lines', 3);
+    }
+
+    public function test_hr_team_pv_creates_one_line_record_with_member_sum_and_start_date_filters(): void
+    {
+        ['hr' => $hr, 'line' => $line, 'firstUser' => $first, 'secondUser' => $second] = $this->teamPvFixture();
+        $payload = ['line_id' => $line->id, 'rows' => [
+            ['user_id' => $first, 'pv' => '100.50', 'start_date' => '2026-12-01', 'end_date' => '2026-12-12'],
+            ['user_id' => $second, 'pv' => '25.25', 'start_date' => '2026-11-28', 'end_date' => '2026-12-02'],
+        ]];
+        $this->get('/follow-up/hr/team-pv-list')->assertRedirect(route('follow-up.hr.login'));
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->get('/follow-up/hr/team-pv-list')->assertOk()->assertSee('Create New Line')->assertSee('Team PV List');
+        $this->post('/follow-up/hr/team-pv-list', $payload)
+            ->assertRedirect(route('follow-up.hr.team-pv.index'))->assertSessionHas('success', 'Team PV saved.');
+        $record = FollowUpHrTeamPv::firstOrFail();
+        $this->assertSame($line->id, $record->follow_up_hr_line_id);
+        $this->assertSame(2, $record->members()->count());
+        $this->assertSame('125.75', number_format((float) $record->members()->sum('pv'), 2, '.', ''));
+        $this->get('/follow-up/hr/team-pv-list?year=2026&month=12')->assertOk()->assertSee('Line 1')->assertSee('125.75');
+        $this->get('/follow-up/hr/team-pv-list?year=2026&month=11')->assertOk()->assertSee('Line 1')->assertSee('125.75');
+        $this->get('/follow-up/hr/team-pv-list?year=2026&month=10')->assertOk()->assertSee('No Team PV records found.');
+        $this->get('/follow-up/hr/team-pv-list?year=2025')->assertOk()->assertSee('No Team PV records found.')->assertDontSee('125.75');
+        $filteredCards = $this->getJson('/follow-up/hr/team-pv-list?year=2026&month=11', ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->json('html');
+        $this->assertStringContainsString('Line 1', $filteredCards);
+        $this->assertStringContainsString('125.75', $filteredCards);
+        $emptyCards = $this->getJson('/follow-up/hr/team-pv-list?year=2026&month=10', ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->json('html');
+        $this->assertStringContainsString('No Team PV records found.', $emptyCards);
+        $this->assertStringNotContainsString('Line 1', $emptyCards);
+        $this->getJson('/follow-up/hr/team-pv-list/'.$record->id)->assertOk()
+            ->assertJsonPath('data.rows.0.distributor_id', 'D1')
+            ->assertJsonPath('data.rows.0.phone', '9876543210')
+            ->assertJsonPath('data.rows.0.whatsapp_no', '9123456789')
+            ->assertJsonPath('data.rows.0.start_date', '2026-12-01')
+            ->assertJsonPath('data.rows.1.start_date', '2026-11-28');
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('line_id');
+        $this->assertDatabaseCount('follow_up_hr_team_pvs', 1);
+    }
+
+    public function test_hr_team_pv_validates_dates_pv_members_and_active_line(): void
+    {
+        ['hr' => $hr, 'line' => $line, 'firstUser' => $first, 'outsideUser' => $outside] = $this->teamPvFixture();
+        $this->actingAs($hr, 'follow_up_hr');
+        $payload = ['line_id' => $line->id, 'rows' => [
+            ['user_id' => $first, 'pv' => '100', 'start_date' => '2026-12-12', 'end_date' => '2026-12-01'],
+        ]];
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows.0.end_date');
+        $payload['rows'][0]['end_date'] = '2026-12-12';
+        $payload['rows'][0]['pv'] = '-1';
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows.0.pv');
+        $payload['rows'][0]['pv'] = '1.234';
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows.0.pv');
+        $payload['rows'] = [
+            ['user_id' => $first, 'pv' => 1, 'start_date' => '2026-12-01', 'end_date' => '2026-12-12'],
+            ['user_id' => $first, 'pv' => 2, 'start_date' => '2026-12-02', 'end_date' => '2026-12-12'],
+        ];
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows.0.user_id');
+        $payload['rows'] = [['user_id' => $outside, 'pv' => 1, 'start_date' => '2026-12-01', 'end_date' => '2026-12-12']];
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows.0.user_id');
+        $payload['rows'] = [];
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('rows');
+        $line->update(['status' => 'Inactive']);
+        $payload['rows'] = [['user_id' => $first, 'pv' => 1, 'start_date' => '2026-12-01', 'end_date' => '2026-12-12']];
+        $this->postJson('/follow-up/hr/team-pv-list', $payload)->assertUnprocessable()->assertJsonValidationErrors('line_id');
+        $this->assertDatabaseCount('follow_up_hr_team_pvs', 0);
+    }
+
+    public function test_hr_team_pv_updates_own_record_and_deleting_line_removes_its_pv(): void
+    {
+        ['hr' => $hr, 'otherHr' => $otherHr, 'line' => $line, 'firstUser' => $first, 'secondUser' => $second] = $this->teamPvFixture();
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->post('/follow-up/hr/team-pv-list', ['line_id' => $line->id,
+            'rows' => [['user_id' => $first, 'pv' => 100, 'start_date' => '2026-12-01', 'end_date' => '2026-12-12']]])->assertRedirect();
+        $record = FollowUpHrTeamPv::firstOrFail();
+        $this->put('/follow-up/hr/team-pv-list/'.$record->id,
+            ['rows' => [['user_id' => $second, 'pv' => '40.25', 'start_date' => '2026-11-01', 'end_date' => '2026-11-30']]])->assertRedirect();
+        $this->assertSame('2026-11-01', $record->fresh()->members()->first()->start_date->format('Y-m-d'));
+        $this->assertDatabaseCount('follow_up_hr_team_pv_members', 1);
+        $this->assertDatabaseHas('follow_up_hr_team_pv_members', ['follow_up_hr_team_pv_id' => $record->id, 'user_id' => $second, 'pv' => '40.25']);
+        $this->get('/follow-up/hr/team-pv-list?year=2026&month=11')->assertSee('40.25');
+        $this->get('/follow-up/hr/team-pv-list?year=2026&month=12')->assertSee('No Team PV records found.');
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->get('/follow-up/hr/team-pv-list')->assertDontSee('40.25');
+        $this->getJson('/follow-up/hr/team-pv-list/'.$record->id)->assertNotFound();
+        $this->putJson('/follow-up/hr/team-pv-list/'.$record->id,
+            ['rows' => [['user_id' => $first, 'pv' => 1, 'start_date' => '2026-12-01', 'end_date' => '2026-12-12']]])->assertNotFound();
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->delete('/follow-up/hr/line-settings/'.$line->id)->assertRedirect();
+        $this->assertDatabaseCount('follow_up_hr_team_pvs', 0);
+        $this->assertDatabaseCount('follow_up_hr_team_pv_members', 0);
     }
 
     public function test_file_upload_accepts_any_type_and_serves_private_pdf_and_downloads(): void

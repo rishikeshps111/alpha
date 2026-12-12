@@ -17,8 +17,9 @@
         <form class="form-horizontal login-form" method="POST" action="{{ route('follow-up.login.submit') }}">
             @csrf
             <h3 class="form-title font-green">Admin Login</h3>
-            @error('passcode')<div class="alert alert-danger">{{ $message }}</div>@enderror
-            <div class="form-group mb-3"><input class="form-control form-control-solid" type="password" name="passcode" autocomplete="off" placeholder="Enter Your Passcode" required></div>
+            @if ($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+            <div class="form-group mb-3"><input class="form-control form-control-solid" type="text" name="distributor_id" value="{{ old('distributor_id') }}" placeholder="Enter Distributor ID" autocomplete="username" required></div>
+            <div class="form-group mb-3"><input class="form-control form-control-solid" type="password" name="passcode" autocomplete="current-password" placeholder="Enter Your Passcode" required></div>
             <div class="form-actions"><button type="submit" class="login-btn">Login</button></div>
         </form>
     </div></div>

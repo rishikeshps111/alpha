@@ -126,6 +126,40 @@ Route::get('watch/{mux_video}', [MuxVideoController::class, 'publicWatch'])->nam
 Route::post('watch/{mux_video}/authorize', [MuxVideoController::class, 'publicWatchAuthorize'])->name('mux-videos.public-watch.authorize');
 
 Route::prefix('follow-up')->name('follow-up.')->group(function () {
+    Route::get('/program/share', [\App\Http\Controllers\FollowUp\ProgramController::class, 'shareCurrent'])->name('program.share-current');
+    Route::get('/program/share/{token}', [\App\Http\Controllers\FollowUp\ProgramController::class, 'share'])->name('program.share');
+    Route::prefix('program')->name('program.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\FollowUp\ProgramController::class, 'index'])->name('index');
+        Route::post('/lookup', [\App\Http\Controllers\FollowUp\ProgramController::class, 'lookup'])->name('lookup');
+        Route::post('/join', [\App\Http\Controllers\FollowUp\ProgramController::class, 'join'])->name('join');
+        Route::get('/verify', [\App\Http\Controllers\FollowUp\ProgramController::class, 'verify'])->name('verify');
+        Route::post('/complete', [\App\Http\Controllers\FollowUp\ProgramController::class, 'complete'])->name('complete');
+        Route::get('/day/{day}/completed', [\App\Http\Controllers\FollowUp\ProgramController::class, 'completion'])->whereNumber('day')->name('completion');
+        Route::get('/finished', [\App\Http\Controllers\FollowUp\ProgramController::class, 'finished'])->name('finished');
+        Route::get('/download', [\App\Http\Controllers\FollowUp\ProgramController::class, 'download'])->name('download');
+    });
+    Route::get('/hr/login', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'login'])->name('hr.login');
+    Route::post('/hr/login', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'authenticate'])->name('hr.login.submit');
+    Route::middleware('follow-up.hr.auth')->prefix('hr')->name('hr.')->group(function () {
+        Route::post('/logout', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'logout'])->name('logout');
+        Route::get('/check-now', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'checkNow'])->name('check-now');
+        Route::get('/edit', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'editLinks'])->name('edit');
+        Route::put('/edit', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'updateLinks'])->name('edit.update');
+        Route::get('/line-settings', [\App\Http\Controllers\FollowUp\HrLineController::class, 'index'])->name('lines.index');
+        Route::post('/line-settings', [\App\Http\Controllers\FollowUp\HrLineController::class, 'store'])->name('lines.store');
+        Route::put('/line-settings/{line}', [\App\Http\Controllers\FollowUp\HrLineController::class, 'update'])->name('lines.update');
+        Route::delete('/line-settings/{line}', [\App\Http\Controllers\FollowUp\HrLineController::class, 'destroy'])->name('lines.destroy');
+        Route::get('/team-pv-list', [\App\Http\Controllers\FollowUp\HrTeamPvController::class, 'index'])->name('team-pv.index');
+        Route::post('/team-pv-list', [\App\Http\Controllers\FollowUp\HrTeamPvController::class, 'store'])->name('team-pv.store');
+        Route::get('/team-pv-list/{teamPv}', [\App\Http\Controllers\FollowUp\HrTeamPvController::class, 'show'])->name('team-pv.show');
+        Route::put('/team-pv-list/{teamPv}', [\App\Http\Controllers\FollowUp\HrTeamPvController::class, 'update'])->name('team-pv.update');
+        Route::get('/create-new-id/users', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'searchUsers'])->name('create-new-id.users');
+        Route::get('/create-new-id', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'index'])->name('create-new-id.index');
+        Route::post('/create-new-id', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'store'])->name('create-new-id.store');
+        Route::get('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'show'])->name('create-new-id.show');
+        Route::put('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'update'])->name('create-new-id.update');
+        Route::delete('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'destroy'])->name('create-new-id.destroy');
+    });
     Route::get('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'login'])->name('login');
     Route::post('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'authenticate'])->name('login.submit');
     Route::middleware('follow-up.auth')->group(function () {
@@ -236,6 +270,7 @@ Route::prefix('admin')->group(function () {
         Route::get('mux-videos/{mux_video}/viewers', [MuxVideoController::class, 'viewers'])->name('mux-videos.viewers');
      
          Route::get('/list-users', [UserController::class, 'index'])->name('users.index');
+        Route::get('/list-users/uplines', [UserController::class, 'searchUplines'])->name('users.uplines');
         Route::post('/list-users/bulk-password', [UserController::class, 'updateAllPasswords'])->name('users.bulk-password');
         Route::get('/add-user', [UserController::class, 'create'])->name('users.create');
         Route::post('/add-user', [UserController::class, 'store'])->name('users.store');

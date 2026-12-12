@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class FollowUpHrAssignment extends Model
+{
+    protected $fillable = ['follow_up_hr_id', 'user_id', 'passcode'];
+
+    protected $hidden = ['passcode'];
+
+    protected function casts(): array
+    {
+        return ['passcode' => 'encrypted'];
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function hr()
+    {
+        return $this->belongsTo(FollowUpHr::class, 'follow_up_hr_id');
+    }
+
+    public function enrollment()
+    {
+        return $this->hasOne(FollowUpProgramEnrollment::class);
+    }
+}

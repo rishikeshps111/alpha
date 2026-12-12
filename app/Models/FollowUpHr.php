@@ -2,11 +2,11 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User as Authenticatable;
 
-class FollowUpHr extends Model
+class FollowUpHr extends Authenticatable
 {
-    protected $fillable = ['follow_up_admin_id', 'user_id', 'passcode'];
+    protected $fillable = ['follow_up_admin_id', 'user_id', 'passcode', 'super_group_link', 'grade_group_link', 'pr_group_link', 'prime_meeting_link'];
 
     protected $hidden = ['passcode', 'passcode_hash'];
 
@@ -32,5 +32,15 @@ class FollowUpHr extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function followUpAdmin()
+    {
+        return $this->belongsTo(FollowUpAdmin::class);
+    }
+
+    public function assignments()
+    {
+        return $this->hasMany(FollowUpHrAssignment::class);
     }
 }

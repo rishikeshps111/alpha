@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Http\Controllers\FollowUp;
+
+use App\Http\Controllers\Controller;
+use App\Models\FollowUpHr;
+use App\Models\FollowUpHrAssignment;
+use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
+
+class HrPortalController extends Controller
+{
+    public function login()
+    {
+        return Auth::guard('follow_up_hr')->check()
+            ? redirect()->route('follow-up.hr.check-now')
+            : view('follow-up.hr.login');
+    }
+
+    public function authenticate(Request $request)
+    {
+        $data = $request->validate([
+            'distributor_id' => ['required', 'string', 'max:255'],
+            'passcode' => ['required', 'string', 'max:255'],
+        ]);
+        $key = 'follow-up-hr-login:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages(['distributor_id' => 'Too many attempts. Try again later.']);
+        }
+        $hr = FollowUpHr::query()->where('passcode_hash', FollowUpHr::passcodeHash($data['passcode']))
+            ->whereHas('user', fn ($query) => $query->where('distributor_id', $data['distributor_id']))
+            ->whereHas('followUpAdmin')->first();
+        if (! $hr) {
+            RateLimiter::hit($key, 60);
+            throw ValidationException::withMessages(['distributor_id' => 'Invalid distributor ID or passcode.']);
+        }
+        RateLimiter::clear($key);
+        Auth::guard('follow_up_hr')->login($hr);
+        $request->session()->regenerate();
+
+        return redirect()->route('follow-up.hr.check-now');
+    }
+
+    public function logout(Request $request)
+    {
+        Auth::guard('follow_up_hr')->logout();
+        $request->session()->regenerate();
+
+        return redirect()->route('follow-up.hr.login');
+    }
+
+    public function checkNow()
+    {
+        return view('follow-up.hr.check-now');
+    }
+
+    public function editLinks()
+    {
+        return view('follow-up.hr.edit', ['hr' => Auth::guard('follow_up_hr')->user()]);
+    }
+
+    public function updateLinks(Request $request)
+    {
+        $data = $request->validate([
+            'super_group_link' => ['nullable', 'url', 'max:2048'],
+            'grade_group_link' => ['nullable', 'url', 'max:2048'],
+            'pr_group_link' => ['nullable', 'url', 'max:2048'],
+            'prime_meeting_link' => ['nullable', 'url', 'max:2048'],
+        ]);
+        Auth::guard('follow_up_hr')->user()->update([
+            'super_group_link' => $data['super_group_link'] ?? null,
+            'grade_group_link' => $data['grade_group_link'] ?? null,
+            'pr_group_link' => $data['pr_group_link'] ?? null,
+            'prime_meeting_link' => $data['prime_meeting_link'] ?? null,
+        ]);
+
+        return redirect()->route('follow-up.hr.edit')->with('success', 'Group links saved.');
+    }
+
+    public function index()
+    {
+        $assignments = FollowUpHrAssignment::query()->with('user')
+            ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id())->latest('id')->get();
+
+        return view('follow-up.hr.create-new-id', compact('assignments'));
+    }
+
+    public function searchUsers(Request $request)
+    {
+        $term = trim((string) $request->input('q', ''));
+        $hr = Auth::guard('follow_up_hr')->user();
+        $users = User::query()->where('upline_id', $hr->user_id)
+            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+            ->when($term !== '', fn ($query) => $query->where('name', 'like', '%'.$term.'%'))
+            ->orderBy('name')->limit(20)->get(['id', 'name', 'phone', 'distributor_id']);
+
+        return response()->json(['results' => $users->map(fn (User $user) => [
+            'id' => $user->id, 'text' => $user->name.' ('.$user->distributor_id.')',
+            'name' => $user->name, 'phone' => $user->phone, 'distributor_id' => $user->distributor_id,
+        ])->all()]);
+    }
+
+    public function store(Request $request)
+    {
+        $passcode = $request->validate(['passcode' => ['required', 'string', 'max:255']])['passcode'];
+        $userId = $this->validatedUserId($request);
+        try {
+            FollowUpHrAssignment::create(['follow_up_hr_id' => Auth::guard('follow_up_hr')->id(), 'user_id' => $userId,
+                'passcode' => $passcode]);
+        } catch (UniqueConstraintViolationException $exception) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already in your list.']);
+        }
+
+        return redirect()->route('follow-up.hr.create-new-id.index')->with('success', 'ID added.');
+    }
+
+    public function show(FollowUpHrAssignment $assignment)
+    {
+        $this->authorizeAssignment($assignment);
+        $assignment->load('user');
+
+        return response()->json(['data' => [
+            'id' => $assignment->id, 'user_id' => $assignment->user_id,
+            'name' => $assignment->user?->name, 'phone' => $assignment->user?->phone,
+            'distributor_id' => $assignment->user?->distributor_id,
+            'passcode' => $assignment->passcode,
+        ]]);
+    }
+
+    public function update(Request $request, FollowUpHrAssignment $assignment)
+    {
+        $this->authorizeAssignment($assignment);
+        $passcode = $request->validate(['passcode' => ['required', 'string', 'max:255']])['passcode'];
+        $userId = $this->validatedUserId($request, $assignment);
+        try {
+            DB::transaction(function () use ($assignment, $userId, $passcode): void {
+                if ($assignment->user_id !== $userId) $assignment->enrollment?->delete();
+                $assignment->update(['user_id' => $userId, 'passcode' => $passcode]);
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already in your list.']);
+        }
+
+        return redirect()->route('follow-up.hr.create-new-id.index')->with('success', 'ID updated.');
+    }
+
+    public function destroy(FollowUpHrAssignment $assignment)
+    {
+        $this->authorizeAssignment($assignment);
+        $assignment->delete();
+
+        return redirect()->route('follow-up.hr.create-new-id.index')->with('success', 'ID removed.');
+    }
+
+    private function authorizeAssignment(FollowUpHrAssignment $assignment): void
+    {
+        abort_unless($assignment->follow_up_hr_id === Auth::guard('follow_up_hr')->id(), 404);
+    }
+
+    private function validatedUserId(Request $request, ?FollowUpHrAssignment $assignment = null): int
+    {
+        $data = $request->validate(['user_id' => ['required', 'integer']]);
+        $hr = Auth::guard('follow_up_hr')->user();
+        $user = User::query()->whereKey($data['user_id'])->where('upline_id', $hr->user_id)
+            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')->first();
+        if (! $user) {
+            throw ValidationException::withMessages(['user_id' => 'Select a user directly under this HR.']);
+        }
+        if (FollowUpHrAssignment::query()->where('follow_up_hr_id', $hr->id)->where('user_id', $user->id)
+            ->when($assignment, fn ($query) => $query->whereKeyNot($assignment->id))->exists()) {
+            throw ValidationException::withMessages(['user_id' => 'This user is already in your list.']);
+        }
+
+        return $user->id;
+    }
+}

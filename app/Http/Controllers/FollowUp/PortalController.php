@@ -24,18 +24,23 @@ class PortalController extends Controller
 
     public function authenticate(Request $request)
     {
-        $data = $request->validate(['passcode' => ['required', 'string', 'max:255']]);
+        $data = $request->validate([
+            'distributor_id' => ['required', 'string', 'max:255'],
+            'passcode' => ['required', 'string', 'max:255'],
+        ]);
         $key = 'follow-up-login:'.$request->ip();
         if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw ValidationException::withMessages(['passcode' => 'Too many attempts. Try again later.']);
+            throw ValidationException::withMessages(['distributor_id' => 'Too many attempts. Try again later.']);
         }
-        $matches = FollowUpAdmin::query()->where('passcode_hash', FollowUpAdmin::passcodeHash($data['passcode']))->limit(2)->get();
-        if ($matches->count() !== 1 || ! $matches->first()->user()->exists()) {
+        $admin = FollowUpAdmin::query()->where('passcode_hash', FollowUpAdmin::passcodeHash($data['passcode']))
+            ->whereHas('user', fn ($query) => $query->where('distributor_id', $data['distributor_id']))
+            ->first();
+        if (! $admin) {
             RateLimiter::hit($key, 60);
-            throw ValidationException::withMessages(['passcode' => 'Invalid passcode.']);
+            throw ValidationException::withMessages(['distributor_id' => 'Invalid distributor ID or passcode.']);
         }
         RateLimiter::clear($key);
-        Auth::guard('follow_up_admin')->login($matches->first());
+        Auth::guard('follow_up_admin')->login($admin);
         $request->session()->regenerate();
         return redirect()->route('follow-up.hrs.index');
     }

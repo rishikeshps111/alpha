@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin.auth' => \App\Http\Middleware\AdminAuth::class,
             'follow-up.auth' => \App\Http\Middleware\FollowUpAdminAuth::class,
+            'follow-up.hr.auth' => \App\Http\Middleware\FollowUpHrAuth::class,
             'api.auth' => \App\Http\Middleware\ApiAuth::class,
         ]);
     })
