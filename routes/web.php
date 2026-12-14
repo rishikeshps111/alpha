@@ -143,6 +143,7 @@ Route::prefix('follow-up')->name('follow-up.')->group(function () {
     Route::middleware('follow-up.hr.auth')->prefix('hr')->name('hr.')->group(function () {
         Route::post('/logout', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'logout'])->name('logout');
         Route::get('/check-now', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'checkNow'])->name('check-now');
+        Route::patch('/check-now/{completion}/mark', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'saveCheckNowMark'])->name('check-now.mark');
         Route::get('/edit', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'editLinks'])->name('edit');
         Route::put('/edit', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'updateLinks'])->name('edit.update');
         Route::get('/line-settings', [\App\Http\Controllers\FollowUp\HrLineController::class, 'index'])->name('lines.index');

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\FollowUp;
 use App\Http\Controllers\Controller;
 use App\Models\FollowUpHr;
 use App\Models\FollowUpHrAssignment;
+use App\Models\FollowUpProgramCompletion;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -54,9 +55,41 @@ class HrPortalController extends Controller
         return redirect()->route('follow-up.hr.login');
     }
 
-    public function checkNow()
+    public function checkNow(Request $request)
     {
-        return view('follow-up.hr.check-now');
+        $completions = FollowUpProgramCompletion::query()->with(['enrollment.assignment.user', 'enrollment.completions'])
+            ->whereHas('enrollment.assignment', fn ($query) => $query
+                ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id()))
+            ->orderByDesc('created_at')->orderByDesc('id')->cursorPaginate(20);
+        $rows = $completions->getCollection()->map(function (FollowUpProgramCompletion $completion): array {
+            $previous = $completion->day > 1
+                ? $completion->enrollment->completions->firstWhere('day', $completion->day - 1) : null;
+            $gap = $previous ? max(0, (int) $previous->created_at->copy()->timezone(config('app.timezone'))
+                ->startOfDay()->diffInDays($completion->created_at->copy()->timezone(config('app.timezone'))
+                    ->startOfDay(), false)) : 0;
+
+            return ['completion' => $completion, 'user' => $completion->enrollment->assignment->user,
+                'gap' => $gap];
+        });
+        $nextCursor = $completions->nextCursor()?->encode();
+
+        if ($request->ajax()) {
+            return response()->json(['html' => view('follow-up.hr.partials.check-now-rows', compact('rows'))->render(),
+                'next_cursor' => $nextCursor]);
+        }
+
+        return view('follow-up.hr.check-now', compact('rows', 'nextCursor'));
+    }
+
+    public function saveCheckNowMark(Request $request, FollowUpProgramCompletion $completion)
+    {
+        abort_unless(FollowUpProgramCompletion::query()->whereKey($completion->id)
+            ->whereHas('enrollment.assignment', fn ($query) => $query
+                ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id()))->exists(), 404);
+        $data = $request->validate(['mark' => ['present', 'nullable', 'integer', 'between:0,100']]);
+        $completion->update(['mark' => $data['mark'] ?? null]);
+
+        return response()->json(['mark' => $completion->mark]);
     }
 
     public function editLinks()

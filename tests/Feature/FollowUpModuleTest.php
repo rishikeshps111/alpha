@@ -53,11 +53,13 @@ class FollowUpModuleTest extends TestCase
         (require base_path('database/migrations/2026_12_11_000003_add_days_to_follow_up_hr_team_pv_members.php'))->up();
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->up();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->up();
+        (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->up();
         (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->up();
     }
 
     protected function tearDown(): void
     {
+        (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->down();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->down();
         (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->down();
@@ -98,6 +100,80 @@ class FollowUpModuleTest extends TestCase
         FollowUpHrAssignment::create(['follow_up_hr_id' => $hr->id, 'user_id' => $secondUser, 'passcode' => 'PROGRAM-2']);
 
         return compact('hr', 'otherHr', 'line', 'firstUser', 'secondUser', 'outsideUser');
+    }
+
+    public function test_hr_check_now_lists_completed_days_with_calendar_gaps_and_contacts(): void
+    {
+        ['hr' => $hr, 'otherHr' => $otherHr, 'firstUser' => $firstUser, 'outsideUser' => $outsideUser] = $this->teamPvFixture();
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => FollowUpHrAssignment::where('user_id', $firstUser)->value('id')]);
+        foreach ([1 => '2026-12-01 10:00:00', 2 => '2026-12-02 11:00:00', 3 => '2026-12-05 09:00:00'] as $day => $date) {
+            DB::table('follow_up_program_completions')->insert(['follow_up_program_enrollment_id' => $enrollment->id,
+                'day' => $day, 'share_token' => str_repeat((string) $day, 48), 'created_at' => $date, 'updated_at' => $date]);
+        }
+        $outsideAssignment = FollowUpHrAssignment::create(['follow_up_hr_id' => $otherHr->id, 'user_id' => $outsideUser, 'passcode' => 'OUTSIDE']);
+        $outsideEnrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $outsideAssignment->id]);
+        $outsideEnrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('x', 48)]);
+
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Priya')->assertDontSee('Outside')
+            ->assertSee('Day 1')->assertSee('Day 2')->assertSee('Day 3')
+            ->assertSee('tel:+919876543210')->assertSee('https://wa.me/919123456789')
+            ->assertDontSee('Filter by Day')->assertSeeInOrder(['Day 3', 'Day 2', 'Day 1'])
+            ->assertViewHas('rows', function ($rows): bool {
+                return $rows->pluck('gap')->all() === [3, 1, 0];
+            });
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Outside')->assertDontSee('Priya');
+    }
+
+    public function test_hr_check_now_loads_more_completed_days_in_newest_first_order(): void
+    {
+        ['hr' => $hr] = $this->teamPvFixture();
+        for ($i = 1; $i <= 21; $i++) {
+            $userId = DB::table('users')->insertGetId(['name' => 'Participant '.$i,
+                'distributor_id' => 'P'.$i, 'upline_id' => $hr->user_id]);
+            $assignment = FollowUpHrAssignment::create(['follow_up_hr_id' => $hr->id,
+                'user_id' => $userId, 'passcode' => 'CODE-'.$i]);
+            $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+            $completion = $enrollment->completions()->create(['day' => 1,
+                'share_token' => sprintf('%048d', $i)]);
+            DB::table('follow_up_program_completions')->where('id', $completion->id)->update([
+                'created_at' => sprintf('2026-12-01 00:%02d:00', $i),
+            ]);
+        }
+        $this->actingAs($hr, 'follow_up_hr');
+        $first = $this->get('/follow-up/hr/check-now')->assertOk()
+            ->assertSee('Participant 21')->assertDontSee('Participant 1</td>', false);
+        $cursor = $first->viewData('nextCursor');
+        $this->assertNotNull($cursor);
+        $this->assertCount(20, $first->viewData('rows'));
+        $next = $this->getJson('/follow-up/hr/check-now?cursor='.urlencode($cursor),
+            ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertJsonPath('next_cursor', null);
+        $this->assertSame(1, substr_count($next->json('html'), 'data-completion-id='));
+        $this->assertStringContainsString('Participant 1', $next->json('html'));
+        $this->assertStringNotContainsString('Participant 21', $next->json('html'));
+    }
+
+    public function test_hr_check_now_mark_autosave_validates_range_and_ownership(): void
+    {
+        ['hr' => $hr, 'otherHr' => $otherHr, 'firstUser' => $firstUser] = $this->teamPvFixture();
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => FollowUpHrAssignment::where('user_id', $firstUser)->value('id')]);
+        $completion = $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('m', 48)]);
+        $url = '/follow-up/hr/check-now/'.$completion->id.'/mark';
+
+        $this->patchJson($url, ['mark' => 88])->assertRedirect(route('follow-up.hr.login'));
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->patchJson($url, ['mark' => 0])->assertOk()->assertJsonPath('mark', 0);
+        $this->patchJson($url, ['mark' => 100])->assertOk()->assertJsonPath('mark', 100);
+        foreach ([-1, 101, 1.5] as $invalid) {
+            $this->patchJson($url, ['mark' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('mark');
+        }
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('value="100"', false);
+        $this->patchJson($url, ['mark' => null])->assertOk()->assertJsonPath('mark', null);
+        $this->assertNull($completion->fresh()->mark);
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->patchJson($url, ['mark' => 75])->assertNotFound();
+        $this->assertNull($completion->fresh()->mark);
     }
 
     public function test_assigned_user_joins_and_completes_nine_days_in_order_without_duplicate_progress(): void
@@ -305,7 +381,7 @@ class FollowUpModuleTest extends TestCase
         $this->post('/follow-up/hr/login', ['distributor_id' => 'WRONG', 'passcode' => 'HR-1'])->assertSessionHasErrors('distributor_id');
         $this->post('/follow-up/hr/login', ['distributor_id' => 'H1', 'passcode' => 'WRONG'])->assertSessionHasErrors('distributor_id');
         $this->post('/follow-up/hr/login', ['distributor_id' => 'H1', 'passcode' => 'HR-1'])->assertRedirect(route('follow-up.hr.check-now'));
-        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Check Now')->assertSee('Harani sree')->assertSee('HR One');
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Check Now')->assertDontSee('Filter by Day')->assertDontSee('Harani sree')->assertSee('HR One');
         $this->get('/follow-up/hr/create-new-id')->assertOk()->assertSee('Create New ID');
         $this->post('/follow-up/hr/logout')->assertRedirect(route('follow-up.hr.login'));
         $this->get('/follow-up/hr/create-new-id')->assertRedirect(route('follow-up.hr.login'));

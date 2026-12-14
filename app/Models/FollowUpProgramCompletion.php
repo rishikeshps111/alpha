@@ -6,7 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class FollowUpProgramCompletion extends Model
 {
-    protected $fillable = ['day', 'share_token'];
+    protected $fillable = ['day', 'share_token', 'mark'];
+
+    protected function casts(): array
+    {
+        return ['mark' => 'integer'];
+    }
 
     public function enrollment()
     {
