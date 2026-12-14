@@ -287,6 +287,7 @@ Route::prefix('admin')->group(function () {
         Route::get('/registration-app', [RegistrationAppController::class, 'index'])->name('registration-app.index');
         Route::get('/registration-app/data', [RegistrationAppController::class, 'data'])->name('registration-app.data');
         Route::post('/registration-app/video/activate', [\App\Http\Controllers\Admin\RegistrationVideoController::class, 'activate'])->name('registration-app.video.activate');
+        Route::delete('/registration-app/video/{video}', [\App\Http\Controllers\Admin\RegistrationVideoController::class, 'destroy'])->name('registration-app.video.destroy');
         Route::get('/registration-app/create', [RegistrationAppController::class, 'create'])->name('registration-app.create');
         Route::post('/registration-app', [RegistrationAppController::class, 'store'])->name('registration-app.store');
         Route::post('/registration-app/{registrationApplication}/whatsapp-share', [RegistrationAppController::class, 'markWhatsappShared'])->name('registration-app.whatsapp-share');

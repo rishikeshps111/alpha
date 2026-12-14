@@ -32,6 +32,13 @@
                 </div>
                 <button class="btn btn-success" type="submit">Publish</button>
             </form>
+            @if((int) auth('admin')->user()?->role_id === \App\Models\Role::PRIMARY_ROLE_ID)
+                <form id="registration-video-delete-form" method="POST" action="{{ route('admin.registration-app.video.destroy', '__id__') }}">
+                    @csrf
+                    @method('DELETE')
+                    <button id="registration-video-delete" class="btn btn-danger" type="button">Delete</button>
+                </form>
+            @endif
         </div>
 
         @foreach($registrationVideos as $video)
@@ -57,6 +64,22 @@
     const button = form.querySelector('button');
     const completeUrl = @json(route('admin.mux-videos.upload-complete', '__id__'));
     const statusUrl = @json(route('admin.mux-videos.check-status', '__id__'));
+    const deleteButton = document.getElementById('registration-video-delete');
+
+    deleteButton?.addEventListener('click', async () => {
+        const select = document.getElementById('registration-ready-video');
+        if (!select.value) {
+            message.textContent = 'Select a ready video to delete.';
+            return;
+        }
+        const title = select.selectedOptions[0].textContent;
+        const result = await Swal.fire({title: 'Delete video?', text: 'Permanently delete "' + title + '"? This will also unpublish it if it is currently published.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#dc3545'});
+        if (!result.isConfirmed) return;
+        deleteButton.disabled = true;
+        const deleteForm = document.getElementById('registration-video-delete-form');
+        deleteForm.action = @json(route('admin.registration-app.video.destroy', '__id__')).replace('__id__', encodeURIComponent(select.value));
+        deleteForm.submit();
+    });
 
     async function call(url, data) {
         const headers = {'Accept':'application/json', 'X-CSRF-TOKEN':csrf, 'Content-Type':'application/json'};
