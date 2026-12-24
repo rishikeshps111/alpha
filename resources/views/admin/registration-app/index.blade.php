@@ -38,7 +38,7 @@
             @endif
         </div>
         <table id="registrationTable" class="table table-striped align-middle w-100">
-            <thead><tr><th><input type="checkbox" id="registration-select-all" title="Select all rows on this page"></th><th>#</th><th>Name</th><th>Mobile</th><th>State</th><th>District</th><th>Language</th><th>User Group</th><th>WFA Staff</th><th>Passcode Used (IST)</th><th>Registered At</th><th>Action</th></tr></thead>
+            <thead><tr><th><input type="checkbox" id="registration-select-all" title="Select all rows on this page"></th><th>#</th><th>Name</th><th>Mobile</th><th>State</th><th>District</th><th>Language</th><th>User Group</th><th>Registered At</th><th>Action</th></tr></thead>
         </table>
     </div>
 </section>
@@ -102,7 +102,7 @@ $(function () {
     $('#registrationTable').DataTable({
         processing: true,
         serverSide: true,
-        order: [[10, 'desc']],
+        order: [[8, 'desc']],
         ajax: {
             url: '{{ route('admin.registration-app.data') }}',
             data: function (data) {
@@ -128,8 +128,6 @@ $(function () {
             { data: 'district_name', name: 'district.name' },
             { data: 'language_name', name: 'language.name' },
             { data: 'user_group_name', name: 'userGroup.name' },
-            { data: 'wfa_staff', orderable: false, searchable: false },
-            { data: 'passcode_used_at', orderable: false, searchable: false },
             { data: 'created_at', name: 'created_at' },
             { data: 'action', name: 'action', orderable: false, searchable: false }
         ],

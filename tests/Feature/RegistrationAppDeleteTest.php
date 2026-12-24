@@ -73,7 +73,8 @@ class RegistrationAppDeleteTest extends TestCase
         $id = $this->registration(true);
         $this->getJson('/admin/registration-app/data?draw=1&start=0&length=10', [
             'X-Requested-With' => 'XMLHttpRequest',
-        ])->assertOk()->assertSee('registration-delete');
+        ])->assertOk()->assertSee('registration-delete')
+            ->assertJsonMissingPath('data.0.wfa_staff')->assertJsonMissingPath('data.0.passcode_used_at');
 
         $this->deleteJson("/admin/registration-app/{$id}")->assertOk();
         $this->assertDatabaseMissing('registration_applications', ['id' => $id]);

@@ -45,7 +45,7 @@
                         <tr>
                             <th>#</th>
                             <th>Name</th>
-                            {{-- <th>Status</th> --}}
+                            <th>Status</th>
                             <th>Mobile</th>
                             <th>State</th>
                             <th>District</th>
@@ -60,8 +60,10 @@
                             <tr @class(['table-success' => $registration->whatsapp_shared_at])>
                                 <td>{{ $registrations->firstItem() + $loop->index }}</td>
                                 <td>{{ $registration->name }}</td>
-                                {{-- <td>{{ $statuses[\App\Services\RegistrationShareStatusResolver::phoneKey($registration->mobile)] ?? 'Not available' }}
-                                </td> --}}
+                                <td><label class="d-inline-flex align-items-center gap-2"><input class="form-check-input registration-status" type="checkbox"
+                                    data-url="{{ route('registration-share.status', [$shareLink->token, $registration]) }}"
+                                    aria-label="Mark {{ $registration->name }}" @checked($registration->is_marked)>
+                                    <span class="registration-status-label">{{ $registration->is_marked ? 'Marked' : 'Not marked' }}</span></label></td>
                                 <td>{{ $registration->mobile }}</td>
                                 <td>{{ $registration->state?->name ?? '-' }}</td>
                                 <td>{{ $registration->district?->name ?? '-' }}</td>
@@ -86,6 +88,32 @@
             {{ $registrations->links('pagination::bootstrap-5') }}
         </div>
     </main>
+    <script>
+        document.querySelectorAll('.registration-status').forEach(input => {
+            input.addEventListener('change', async () => {
+                const marked = input.checked;
+                const label = input.nextElementSibling;
+                input.disabled = true;
+                try {
+                    const response = await fetch(input.dataset.url, {
+                        method: 'PATCH', credentials: 'same-origin',
+                        headers: {'Content-Type': 'application/json', 'Accept': 'application/json',
+                            'X-CSRF-TOKEN': @json(csrf_token())},
+                        body: JSON.stringify({is_marked: marked})
+                    });
+                    if (!response.ok) throw new Error('Status update failed');
+                    const result = await response.json();
+                    input.checked = result.is_marked;
+                    label.textContent = result.is_marked ? 'Marked' : 'Not marked';
+                } catch (error) {
+                    input.checked = !marked;
+                    alert('Could not save status. Please try again.');
+                } finally {
+                    input.disabled = false;
+                }
+            });
+        });
+    </script>
 </body>
 
 </html>

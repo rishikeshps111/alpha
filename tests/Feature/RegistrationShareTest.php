@@ -41,12 +41,7 @@ class RegistrationShareTest extends TestCase
             $table->string('wfa_owner_name')->nullable();
             $table->timestamp('unlocked_at')->nullable(); $table->timestamps();
         });
-        Schema::create('users', function (Blueprint $table) {
-            $table->id(); $table->string('phone')->nullable(); $table->string('mobile_no')->nullable();
-        });
-        Schema::create('follow_up_hr_assignments', function (Blueprint $table) {
-            $table->id(); $table->unsignedBigInteger('user_id'); $table->boolean('is_reviewed')->default(false);
-        });
+        (require base_path('database/migrations/2026_12_18_000000_add_is_marked_to_registration_applications.php'))->up();
         (require base_path('database/migrations/2026_12_14_000000_create_registration_share_links_table.php'))->up();
         DB::table('registration_user_groups')->insert([
             ['id' => 1, 'name' => 'User 1'], ['id' => 2, 'name' => 'User 2'],
@@ -56,8 +51,7 @@ class RegistrationShareTest extends TestCase
     protected function tearDown(): void
     {
         Schema::dropIfExists('registration_share_links');
-        Schema::dropIfExists('follow_up_hr_assignments');
-        Schema::dropIfExists('users');
+        (require base_path('database/migrations/2026_12_18_000000_add_is_marked_to_registration_applications.php'))->down();
         Schema::dropIfExists('registration_guest_sessions');
         Schema::dropIfExists('registration_applications');
         foreach (['registration_languages', 'registration_districts', 'registration_states', 'registration_user_groups', 'admins'] as $name) {
@@ -161,38 +155,42 @@ class RegistrationShareTest extends TestCase
         $this->get('/registration-share/'.str_repeat('a', 64))->assertNotFound();
     }
 
-    public function test_share_list_shows_check_now_status_from_unique_phone_match(): void
+    public function test_public_status_checkbox_persists_across_overlapping_links(): void
     {
         $this->signIn(1);
         $this->post('/admin/registration-app/share-links', [
             'user_group_id' => 1, 'start_date' => '2026-12-01', 'end_date' => '2026-12-31',
         ])->assertRedirect();
-        $url = route('registration-share.show', RegistrationShareLink::firstOrFail()->token);
-        $date = '2026-12-15 12:00:00';
-        $this->registration('Marked Person', 1, $date, '9876543210');
-        $this->registration('Unmarked Person', 1, $date, '9123456780');
-        $this->registration('Ambiguous Person', 1, $date, '9000000000');
-        $this->registration('Unknown Person', 1, $date, '9111111111');
+        $first = RegistrationShareLink::firstOrFail();
+        $this->post('/admin/registration-app/share-links', [
+            'start_date' => '2026-12-01', 'end_date' => '2026-12-31',
+        ])->assertRedirect();
+        $second = RegistrationShareLink::latest('id')->firstOrFail();
+        $this->registration('Included', 1, '2026-12-15 12:00:00');
+        $this->registration('Other Group', 2, '2026-12-15 12:00:00');
+        $this->registration('Outside Date', 1, '2027-01-01 00:00:00');
+        $included = DB::table('registration_applications')->where('name', 'Included')->value('id');
+        $otherGroup = DB::table('registration_applications')->where('name', 'Other Group')->value('id');
+        $outsideDate = DB::table('registration_applications')->where('name', 'Outside Date')->value('id');
+        Auth::guard('admin')->logout();
 
-        foreach ([
-            ['phone' => '+91 98765-43210', 'mobile_no' => null, 'is_reviewed' => true],
-            ['phone' => null, 'mobile_no' => '91234 56780', 'is_reviewed' => false],
-            ['phone' => '9000000000', 'mobile_no' => null, 'is_reviewed' => true],
-            ['phone' => null, 'mobile_no' => '9000000000', 'is_reviewed' => false],
-        ] as $person) {
-            $id = DB::table('users')->insertGetId(['phone' => $person['phone'], 'mobile_no' => $person['mobile_no']]);
-            DB::table('follow_up_hr_assignments')->insert(['user_id' => $id, 'is_reviewed' => $person['is_reviewed']]);
-        }
-
-        $response = $this->get($url)->assertOk()
+        $firstUrl = route('registration-share.show', $first->token);
+        $statusUrl = route('registration-share.status', [$first->token, $included]);
+        $this->get($firstUrl)->assertOk()->assertSee('Mark Included')->assertSee('Not marked')
             ->assertDontSee('WFA Staff')->assertDontSee('Passcode Used (IST)');
-        $html = $response->getContent();
-        foreach ([
-            'Marked Person' => 'Marked', 'Unmarked Person' => 'Not marked',
-            'Ambiguous Person' => 'Not available', 'Unknown Person' => 'Not available',
-        ] as $name => $status) {
-            $this->assertMatchesRegularExpression('/<td>'.preg_quote($name, '/').'<\/td>\s*<td>'.preg_quote($status, '/').'<\/td>/', $html);
-        }
-        $this->assertMatchesRegularExpression('/<th>Name<\/th><th>Status<\/th><th>Mobile<\/th>/', $html);
+        $this->patchJson($statusUrl, ['is_marked' => true])->assertOk()->assertJsonPath('is_marked', true);
+        $this->assertDatabaseHas('registration_applications', ['id' => $included, 'is_marked' => true]);
+        $this->get($firstUrl)->assertSee('Marked');
+        $this->get(route('registration-share.show', $second->token))->assertSee('Marked');
+        $this->patchJson($statusUrl, ['is_marked' => false])->assertOk()->assertJsonPath('is_marked', false);
+        $this->get($firstUrl)->assertSee('Not marked');
+
+        $this->patchJson(route('registration-share.status', [$first->token, $otherGroup]), ['is_marked' => true])->assertNotFound();
+        $this->patchJson(route('registration-share.status', [$first->token, $outsideDate]), ['is_marked' => true])->assertNotFound();
+        $this->patchJson($statusUrl, ['is_marked' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('is_marked');
+        $this->patchJson(route('registration-share.status', [str_repeat('a', 64), $included]), ['is_marked' => true])->assertNotFound();
+        $first->delete();
+        $this->patchJson($statusUrl, ['is_marked' => true])->assertNotFound();
+        $this->assertDatabaseHas('registration_applications', ['id' => $included, 'is_marked' => false]);
     }
 }

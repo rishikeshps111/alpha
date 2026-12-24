@@ -6,7 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class RegistrationApplication extends Model
 {
-    protected $fillable = ['name', 'mobile', 'state_id', 'district_id', 'language_id', 'registration_user_group_id', 'whatsapp_shared_at'];
+    protected $fillable = ['name', 'mobile', 'state_id', 'district_id', 'language_id', 'registration_user_group_id', 'whatsapp_shared_at', 'is_marked'];
+
+    protected function casts(): array
+    {
+        return ['is_marked' => 'boolean'];
+    }
     public function guestSession()
     {
         return $this->hasOne(RegistrationGuestSession::class);

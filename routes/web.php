@@ -49,6 +49,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [FrontendController::class, 'home'])->name('home');
 Route::get('/registration-share/{token}', [\App\Http\Controllers\RegistrationShareController::class, 'show'])
     ->where('token', '[a-f0-9]{64}')->name('registration-share.show');
+Route::patch('/registration-share/{token}/registrations/{registration}/status', [\App\Http\Controllers\RegistrationShareController::class, 'updateStatus'])
+    ->where('token', '[a-f0-9]{64}')->name('registration-share.status');
 Route::get('about-us', [FrontendController::class, 'aboutus'])->name('aboutus');
 //  Route::get('about-us', [FrontendController::class, 'aboutus'])->name('aboutus');
  Route::get('jobs', [FrontendController::class, 'jobs'])->name('jobs');

@@ -35,7 +35,6 @@ class RegistrationAppController extends Controller
     {
         $canDelete = (int) $request->user('admin')?->role_id === Role::PRIMARY_ROLE_ID;
         $query = RegistrationApplication::with(['state:id,name', 'district:id,name', 'language:id,name', 'userGroup:id,name'])
-            ->with('guestSession:id,registration_application_id,wfa_owner_name,unlocked_at')
             ->select('registration_applications.*');
 
         if (!$request->filled('order')) {
@@ -57,8 +56,6 @@ class RegistrationAppController extends Controller
             ->addColumn('district_name', fn ($row) => $row->district?->name ?? '-')
             ->addColumn('language_name', fn ($row) => $row->language?->name ?? '-')
             ->addColumn('user_group_name', fn ($row) => $row->userGroup?->name ?? '-')
-            ->addColumn('wfa_staff', fn ($row) => $row->guestSession?->wfa_owner_name ?? '-')
-            ->addColumn('passcode_used_at', fn ($row) => $row->guestSession?->unlocked_at?->setTimezone('Asia/Kolkata')->format('d M Y H:i') ?? '-')
             ->addColumn('action', fn ($row) => '<button type="button" class="btn btn-success btn-sm whatsapp-share" data-url="' . route('admin.registration-app.whatsapp-share', $row) . '" data-mobile="' . e($row->mobile) . '" title="Open WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' . ($canDelete ? ' <button type="button" class="btn btn-danger btn-sm registration-delete" data-id="' . $row->id . '" data-url="' . route('admin.registration-app.destroy', $row) . '" title="Delete registration" aria-label="Delete registration"><i class="fa-solid fa-trash"></i></button>' : ''))
             ->editColumn('created_at', fn ($row) => optional($row->created_at)->format('d M Y H:i'))
             ->rawColumns(['select_row', 'action'])
