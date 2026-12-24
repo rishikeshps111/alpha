@@ -12,7 +12,7 @@ class RegistrationUserGroupSeeder extends Seeder
         $now = now();
 
         DB::table('registration_user_groups')->upsert(
-            collect(range(1, 6))->map(fn (int $position) => [
+            collect(range(1, 12))->map(fn (int $position) => [
                 'name' => 'User ' . $position,
                 'sort_order' => $position,
                 'created_at' => $now,
