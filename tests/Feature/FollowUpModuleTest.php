@@ -64,13 +64,17 @@ class FollowUpModuleTest extends TestCase
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->up();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->up();
         (require base_path('database/migrations/2026_12_15_000000_add_is_active_to_follow_up_hr_assignments.php'))->up();
+        (require base_path('database/migrations/2026_12_16_000000_add_is_reviewed_to_follow_up_hr_assignments.php'))->up();
         (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->up();
+        (require base_path('database/migrations/2026_12_17_000000_add_mark_to_follow_up_hr_assignments.php'))->up();
         (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->up();
     }
 
     protected function tearDown(): void
     {
+        (require base_path('database/migrations/2026_12_17_000000_add_mark_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->down();
+        (require base_path('database/migrations/2026_12_16_000000_add_is_reviewed_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_15_000000_add_is_active_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->down();
@@ -125,6 +129,7 @@ class FollowUpModuleTest extends TestCase
         $outsideAssignment = FollowUpHrAssignment::create(['follow_up_hr_id' => $otherHr->id, 'user_id' => $outsideUser, 'passcode' => 'OUTSIDE']);
         $outsideEnrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $outsideAssignment->id]);
         $outsideEnrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('x', 48)]);
+        FollowUpHrAssignment::where('user_id', $firstUser)->update(['mark' => 75]);
 
         $this->actingAs($hr, 'follow_up_hr');
         $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Priya')->assertDontSee('Outside')
@@ -133,9 +138,11 @@ class FollowUpModuleTest extends TestCase
             ->assertSee('tel:+919876543210')->assertSee('https://wa.me/919123456789')
             ->assertDontSee('Filter by Day')
             ->assertViewHas('rows', function ($rows): bool {
-                return $rows->count() === 1 && $rows->first()['gap'] === 3
-                    && $rows->first()['completion']->day === 3
-                    && $rows->first()['completion']->mark === 75;
+                $priya = $rows->first(fn ($row) => $row['user']?->name === 'Priya');
+                $anita = $rows->first(fn ($row) => $row['user']?->name === 'Anita');
+                return $rows->count() === 2 && $priya['gap'] === 3
+                    && $priya['completion']->day === 3 && $priya['assignment']->mark === 75
+                    && $anita['completion'] === null && $anita['gap'] === null;
             });
         $this->actingAs($otherHr, 'follow_up_hr');
         $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('Outside')->assertDontSee('Priya');
@@ -170,7 +177,7 @@ class FollowUpModuleTest extends TestCase
         $this->assertCount(20, $first->viewData('rows'));
         $next = $this->getJson('/follow-up/hr/check-now?cursor='.urlencode($cursor),
             ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertJsonPath('next_cursor', null);
-        $this->assertSame(1, substr_count($next->json('html'), 'data-completion-id='));
+        $this->assertSame(3, substr_count($next->json('html'), 'data-assignment-id='));
         $this->assertStringContainsString('Participant 1', $next->json('html'));
         $this->assertStringNotContainsString('Participant 21', $next->json('html'));
     }
@@ -178,10 +185,8 @@ class FollowUpModuleTest extends TestCase
     public function test_hr_check_now_mark_autosave_validates_range_and_ownership(): void
     {
         ['hr' => $hr, 'otherHr' => $otherHr, 'firstUser' => $firstUser] = $this->teamPvFixture();
-        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => FollowUpHrAssignment::where('user_id', $firstUser)->value('id')]);
-        $previous = $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('m', 48), 'mark' => 25]);
-        $completion = $enrollment->completions()->create(['day' => 2, 'share_token' => str_repeat('n', 48)]);
-        $url = '/follow-up/hr/check-now/'.$completion->id.'/mark';
+        $assignment = FollowUpHrAssignment::where('user_id', $firstUser)->firstOrFail();
+        $url = '/follow-up/hr/check-now/'.$assignment->id.'/mark';
 
         $this->patchJson($url, ['mark' => 88])->assertRedirect(route('follow-up.hr.login'));
         $this->actingAs($hr, 'follow_up_hr');
@@ -191,12 +196,73 @@ class FollowUpModuleTest extends TestCase
             $this->patchJson($url, ['mark' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('mark');
         }
         $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('value="100"', false);
-        $this->assertSame(25, $previous->fresh()->mark);
+        $this->assertSame(100, $assignment->fresh()->mark);
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+        $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('m', 48)]);
+        $this->get('/follow-up/hr/check-now')->assertOk()->assertSee('value="100"', false);
         $this->patchJson($url, ['mark' => null])->assertOk()->assertJsonPath('mark', null);
-        $this->assertNull($completion->fresh()->mark);
+        $this->assertNull($assignment->fresh()->mark);
         $this->actingAs($otherHr, 'follow_up_hr');
         $this->patchJson($url, ['mark' => 75])->assertNotFound();
-        $this->assertNull($completion->fresh()->mark);
+        $this->assertNull($assignment->fresh()->mark);
+    }
+
+    public function test_hr_is_reviewed_checkbox_is_owned_by_hr_and_persists_across_days(): void
+    {
+        ['hr' => $hr, 'otherHr' => $otherHr, 'firstUser' => $firstUser] = $this->teamPvFixture();
+        $assignment = FollowUpHrAssignment::where('user_id', $firstUser)->firstOrFail();
+        $url = '/follow-up/hr/check-now/'.$assignment->id.'/reviewed';
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->get('/follow-up/hr/check-now')->assertSee('aria-label="IS reviewed for Priya"', false)
+            ->assertViewHas('rows', fn ($rows) => $rows->first(fn ($row) => $row['user']?->name === 'Priya')['completion'] === null);
+        $this->patchJson($url, ['is_reviewed' => true])->assertOk()->assertJsonPath('is_reviewed', true);
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+        $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('r', 48)]);
+        $this->assertTrue($assignment->fresh()->is_reviewed);
+        $this->get('/follow-up/hr/check-now')->assertSee('value="Day 1"', false)
+            ->assertViewHas('rows', fn ($rows) => $rows->first(fn ($row) => $row['user']?->name === 'Priya')['assignment']->is_reviewed);
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->patchJson($url, ['is_reviewed' => false])->assertNotFound();
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->patchJson($url, ['is_reviewed' => false])->assertOk()->assertJsonPath('is_reviewed', false);
+    }
+
+    public function test_latest_saved_mark_appears_on_completion_and_public_share_pages(): void
+    {
+        ['firstUser' => $firstUser] = $this->teamPvFixture();
+        $assignment = FollowUpHrAssignment::where('user_id', $firstUser)->firstOrFail();
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+        $first = $enrollment->completions()->create(['day' => 1, 'share_token' => str_repeat('a', 48)]);
+        $second = $enrollment->completions()->create(['day' => 2, 'share_token' => str_repeat('b', 48)]);
+        $assignment->update(['mark' => 72]);
+        $this->withSession(['follow_up_program_assignment_id' => $assignment->id, 'follow_up_program_user_id' => $firstUser]);
+        $this->get('/follow-up/program/day/1/completed')->assertSee('Latest Mark: 72/100');
+        $this->get('/follow-up/program/share/'.$second->share_token)->assertSee('Latest Mark: 72/100');
+        $assignment->update(['mark' => 0]);
+        $this->get('/follow-up/program/day/1/completed')->assertSee('Latest Mark: 0/100');
+        $this->get('/follow-up/program/share/'.$first->share_token)->assertSee('Latest Mark: 0/100');
+        $assignment->update(['mark' => null]);
+        $this->get('/follow-up/program/day/1/completed')->assertDontSee('Latest Mark:');
+        $this->get('/follow-up/program/share/'.$first->share_token)->assertDontSee('Latest Mark:');
+    }
+
+    public function test_assignment_mark_migration_uses_newest_marked_completed_day(): void
+    {
+        ['firstUser' => $firstUser, 'secondUser' => $secondUser] = $this->teamPvFixture();
+        $assignment = FollowUpHrAssignment::where('user_id', $firstUser)->firstOrFail();
+        $other = FollowUpHrAssignment::where('user_id', $secondUser)->firstOrFail();
+        $enrollment = FollowUpProgramEnrollment::create(['follow_up_hr_assignment_id' => $assignment->id]);
+        $enrollment->completions()->create(['day' => 1, 'mark' => 40, 'share_token' => str_repeat('c', 48)]);
+        $enrollment->completions()->create(['day' => 2, 'mark' => 80, 'share_token' => str_repeat('d', 48)]);
+        $enrollment->completions()->create(['day' => 3, 'share_token' => str_repeat('e', 48)]);
+
+        $migration = require base_path('database/migrations/2026_12_17_000000_add_mark_to_follow_up_hr_assignments.php');
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame(80, $assignment->fresh()->mark);
+        $this->assertNull($other->fresh()->mark);
+        $this->assertSame(40, $enrollment->completions()->where('day', 1)->value('mark'));
     }
 
     public function test_assigned_user_joins_and_completes_nine_days_in_order_without_duplicate_progress(): void

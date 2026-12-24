@@ -74,25 +74,23 @@ class HrPortalController extends Controller
 
     public function checkNow(Request $request)
     {
-        $completions = FollowUpProgramCompletion::query()->with(['enrollment.assignment.user', 'enrollment.completions'])
-            ->whereHas('enrollment.assignment', fn ($query) => $query
-                ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id()))
-            ->whereNotExists(fn ($query) => $query->selectRaw('1')
-                ->from('follow_up_program_completions as later_completion')
-                ->whereColumn('later_completion.follow_up_program_enrollment_id', 'follow_up_program_completions.follow_up_program_enrollment_id')
-                ->whereColumn('later_completion.day', '>', 'follow_up_program_completions.day'))
-            ->orderByDesc('created_at')->orderByDesc('id')->cursorPaginate(20);
-        $rows = $completions->getCollection()->map(function (FollowUpProgramCompletion $completion): array {
-            $previous = $completion->day > 1
-                ? $completion->enrollment->completions->firstWhere('day', $completion->day - 1) : null;
-            $gap = $previous ? max(0, (int) $previous->created_at->copy()->timezone(config('app.timezone'))
-                ->startOfDay()->diffInDays($completion->created_at->copy()->timezone(config('app.timezone'))
-                    ->startOfDay(), false)) : 0;
+        $assignments = FollowUpHrAssignment::query()->with(['user', 'enrollment.completions'])
+            ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id())
+            ->orderByDesc('id')->cursorPaginate(20);
+        $rows = $assignments->getCollection()->map(function (FollowUpHrAssignment $assignment): array {
+            $completions = $assignment->enrollment?->completions;
+            $completion = $completions?->sortByDesc('day')->first();
+            $previous = $completion && $completion->day > 1
+                ? $completions->firstWhere('day', $completion->day - 1) : null;
+            $gap = $completion && $previous
+                ? max(0, (int) $previous->created_at->copy()->timezone(config('app.timezone'))
+                    ->startOfDay()->diffInDays($completion->created_at->copy()->timezone(config('app.timezone'))
+                        ->startOfDay(), false)) : ($completion ? 0 : null);
 
-            return ['completion' => $completion, 'user' => $completion->enrollment->assignment->user,
+            return ['assignment' => $assignment, 'completion' => $completion, 'user' => $assignment->user,
                 'gap' => $gap];
         });
-        $nextCursor = $completions->nextCursor()?->encode();
+        $nextCursor = $assignments->nextCursor()?->encode();
 
         if ($request->ajax()) {
             return response()->json(['html' => view('follow-up.hr.partials.check-now-rows', compact('rows'))->render(),
@@ -102,15 +100,22 @@ class HrPortalController extends Controller
         return view('follow-up.hr.check-now', compact('rows', 'nextCursor'));
     }
 
-    public function saveCheckNowMark(Request $request, FollowUpProgramCompletion $completion)
+    public function saveCheckNowMark(Request $request, FollowUpHrAssignment $assignment)
     {
-        abort_unless(FollowUpProgramCompletion::query()->whereKey($completion->id)
-            ->whereHas('enrollment.assignment', fn ($query) => $query
-                ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id()))->exists(), 404);
+        $this->authorizeAssignment($assignment);
         $data = $request->validate(['mark' => ['present', 'nullable', 'integer', 'between:0,100']]);
-        $completion->update(['mark' => $data['mark'] ?? null]);
+        $assignment->update(['mark' => $data['mark'] ?? null]);
 
-        return response()->json(['mark' => $completion->mark]);
+        return response()->json(['mark' => $assignment->mark]);
+    }
+
+    public function saveCheckNowReviewed(Request $request, FollowUpHrAssignment $assignment)
+    {
+        $this->authorizeAssignment($assignment);
+        $data = $request->validate(['is_reviewed' => ['required', 'boolean']]);
+        $assignment->update(['is_reviewed' => $data['is_reviewed']]);
+
+        return response()->json(['is_reviewed' => $assignment->is_reviewed]);
     }
 
     public function editLinks()

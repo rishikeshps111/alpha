@@ -33,6 +33,7 @@
 !/storage/framework/views/.gitignore
 /storage/logs/*
 !/storage/logs/.gitignore
+/storage
 
 # Built frontend output and user uploads
 /public/build/

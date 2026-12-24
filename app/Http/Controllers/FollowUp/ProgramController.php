@@ -138,8 +138,9 @@ class ProgramController extends Controller
         $assignment = $this->assignment();
         $completion = $assignment->enrollment?->completions->firstWhere('day', $day);
         abort_unless($completion, 404);
+        $latestMark = $assignment->latestMark();
         $latestFile = $day < 9 ? FollowUpFile::latest('id')->first() : null;
-        return $this->screen($day === 9 ? 'day9' : 'completion', $assignment, $day, $completion, $latestFile);
+        return $this->screen($day === 9 ? 'day9' : 'completion', $assignment, $day, $completion, $latestFile, $latestMark);
     }
 
     public function finished()
@@ -160,8 +161,10 @@ class ProgramController extends Controller
 
     public function share(string $token)
     {
-        $completion = FollowUpProgramCompletion::where('share_token', $token)->firstOrFail();
-        return view('follow-up.program.share', ['day' => $completion->day]);
+        $completion = FollowUpProgramCompletion::with('enrollment.assignment')
+            ->where('share_token', $token)->firstOrFail();
+        return view('follow-up.program.share', ['day' => $completion->day,
+            'latestMark' => $completion->enrollment?->assignment?->latestMark()]);
     }
 
     public function shareCurrent(Request $request)
@@ -176,8 +179,8 @@ class ProgramController extends Controller
     }
 
     private function screen(string $screen, ?FollowUpHrAssignment $assignment = null, ?int $day = null,
-        ?FollowUpProgramCompletion $completion = null, ?FollowUpFile $latestFile = null)
+        ?FollowUpProgramCompletion $completion = null, ?FollowUpFile $latestFile = null, ?int $latestMark = null)
     {
-        return view('follow-up.program.screen', compact('screen', 'assignment', 'day', 'completion', 'latestFile'));
+        return view('follow-up.program.screen', compact('screen', 'assignment', 'day', 'completion', 'latestFile', 'latestMark'));
     }
 }

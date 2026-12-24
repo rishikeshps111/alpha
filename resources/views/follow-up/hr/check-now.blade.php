@@ -48,23 +48,33 @@
         }
 
         #checkNowTable th:nth-child(1) {
-            width: 17%;
+            width: 18%;
         }
 
         #checkNowTable th:nth-child(2) {
-            width: 24%;
+            width: 8%;
         }
 
         #checkNowTable th:nth-child(3) {
-            width: 24%;
+            width: 20%;
         }
 
         #checkNowTable th:nth-child(4) {
-            width: 24%;
+            width: 18%;
         }
 
         #checkNowTable th:nth-child(5) {
-            width: 11%;
+            width: 24%;
+        }
+
+        #checkNowTable th:nth-child(6) {
+            width: 12%;
+        }
+
+        #checkNowTable .is-input {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
         }
 
         #checkNowTable .row-field {
@@ -171,13 +181,14 @@
     <div class="col-lg-12 mb-3">
         <div class="main-table-container check-now-panel">
             <div class="check-now-scroll" id="checkNowScroll">
-                <table id="checkNowTable" aria-label="Latest completed program day per person">
+                <table id="checkNowTable" aria-label="Program status for users assigned to this HR">
                     <thead>
                         <tr>
                             <th>Name</th>
+                            <th>IS</th>
                             <th>Current Day</th>
                             <th>Gap</th>
-                            <th>Latest Mark</th>
+                            <th>Mark</th>
                             <th>Call</th>
                         </tr>
                     </thead>
@@ -186,7 +197,7 @@
                     </tbody>
                 </table>
                 @if($rows->isEmpty())
-                <div class="check-now-load">No completed program days yet.</div>@endif
+                <div class="check-now-load">No users added yet.</div>@endif
                 <div id="checkNowLoad" class="check-now-load" aria-live="polite" @if(!$nextCursor) hidden @endif></div>
             </div>
         </div>
@@ -230,6 +241,29 @@
                 if (entries.some(entry => entry.isIntersecting)) loadMore();
             }, { root: scroll, rootMargin: '250px' });
             if (cursor) observer.observe(loadTarget);
+            table.addEventListener('change', async event => {
+                if (!event.target.matches('.is-input')) return;
+                const input = event.target;
+                const checked = input.checked;
+                const status = input.nextElementSibling;
+                input.disabled = true;
+                status.textContent = 'Saving…';
+                try {
+                    const response = await fetch(input.dataset.url, {
+                        method: 'PATCH', credentials: 'same-origin',
+                        headers: {'Content-Type': 'application/json', 'Accept': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content},
+                        body: JSON.stringify({is_reviewed: checked})
+                    });
+                    if (!response.ok) throw new Error('Save failed');
+                    status.textContent = 'Saved';
+                } catch (error) {
+                    input.checked = !checked;
+                    status.textContent = 'Not saved. Retry.';
+                } finally {
+                    input.disabled = false;
+                }
+            });
             table.addEventListener('change', async event => {
                 if (!event.target.matches('.mark-input')) return;
                 const input = event.target;
