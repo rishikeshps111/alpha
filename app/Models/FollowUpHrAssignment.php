@@ -6,13 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class FollowUpHrAssignment extends Model
 {
-    protected $fillable = ['follow_up_hr_id', 'user_id', 'passcode'];
+    protected $fillable = ['follow_up_hr_id', 'user_id', 'passcode', 'is_active'];
 
     protected $hidden = ['passcode'];
 
     protected function casts(): array
     {
-        return ['passcode' => 'encrypted'];
+        return ['passcode' => 'encrypted', 'is_active' => 'boolean'];
     }
 
     public function user()

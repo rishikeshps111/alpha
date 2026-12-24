@@ -5,10 +5,12 @@ namespace App\Http\Controllers\FollowUp;
 use App\Http\Controllers\Controller;
 use App\Models\FollowUpFile;
 use App\Models\FollowUpHrAssignment;
+use App\Models\FollowUpPasscode;
 use App\Models\FollowUpProgramCompletion;
 use App\Models\FollowUpProgramEnrollment;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
@@ -19,9 +21,15 @@ class ProgramController extends Controller
 {
     private function assignment(): FollowUpHrAssignment
     {
-        return FollowUpHrAssignment::query()->with(['user', 'hr.user', 'enrollment.completions'])
+        $assignment = FollowUpHrAssignment::query()->with(['user', 'hr.user', 'enrollment.completions'])
             ->whereKey(request()->session()->get('follow_up_program_assignment_id'))
             ->where('user_id', request()->session()->get('follow_up_program_user_id'))->firstOrFail();
+        if (! $assignment->is_active) {
+            request()->session()->forget(['follow_up_program_assignment_id', 'follow_up_program_user_id']);
+            throw new HttpResponseException(redirect()->route('follow-up.program.index'));
+        }
+
+        return $assignment;
     }
 
     public function index()
@@ -30,7 +38,7 @@ class ProgramController extends Controller
             return $this->screen('entry');
         }
         if (! FollowUpHrAssignment::query()->whereKey(request()->session()->get('follow_up_program_assignment_id'))
-            ->where('user_id', request()->session()->get('follow_up_program_user_id'))->exists()) {
+            ->where('user_id', request()->session()->get('follow_up_program_user_id'))->where('is_active', true)->exists()) {
             request()->session()->forget(['follow_up_program_assignment_id', 'follow_up_program_user_id']);
             return $this->screen('entry');
         }
@@ -51,6 +59,7 @@ class ProgramController extends Controller
             throw ValidationException::withMessages(['distributor_id' => 'Too many attempts. Try again later.']);
         }
         $assignment = FollowUpHrAssignment::query()
+            ->where('is_active', true)
             ->whereHas('user', fn ($query) => $query->where('distributor_id', $data['distributor_id']))
             ->whereHas('hr')->first();
         if (! $assignment) {
@@ -103,7 +112,9 @@ class ProgramController extends Controller
             throw ValidationException::withMessages(['passcode' => 'Too many attempts. Try again later.']);
         }
         $expected = $assignment->passcode;
-        if (! $expected || ! hash_equals($expected, $data['passcode'])) {
+        $shared = FollowUpPasscode::where('key', 'shared')->first()?->passcode;
+        if (! (($expected && hash_equals($expected, $data['passcode']))
+            || ($shared && hash_equals($shared, $data['passcode'])))) {
             RateLimiter::hit($key, 60);
             throw ValidationException::withMessages(['passcode' => 'Invalid passcode.']);
         }

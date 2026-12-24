@@ -63,6 +63,7 @@ class FollowUpModuleTest extends TestCase
         (require base_path('database/migrations/2026_12_11_000003_add_days_to_follow_up_hr_team_pv_members.php'))->up();
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->up();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->up();
+        (require base_path('database/migrations/2026_12_15_000000_add_is_active_to_follow_up_hr_assignments.php'))->up();
         (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->up();
         (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->up();
     }
@@ -70,6 +71,7 @@ class FollowUpModuleTest extends TestCase
     protected function tearDown(): void
     {
         (require base_path('database/migrations/2026_12_12_000000_add_mark_to_follow_up_program_completions.php'))->down();
+        (require base_path('database/migrations/2026_12_15_000000_add_is_active_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_11_000005_add_passcode_to_follow_up_hr_assignments.php'))->down();
         (require base_path('database/migrations/2026_12_11_000004_create_follow_up_program_tables.php'))->down();
         (require base_path('database/migrations/2026_04_07_084429_create_lines_table.php'))->down();
@@ -235,6 +237,46 @@ class FollowUpModuleTest extends TestCase
         $this->post('/follow-up/program/lookup', ['distributor_id' => 'D2'])->assertRedirect(route('follow-up.program.index'));
         $this->get('/follow-up/program/day/1/completed')->assertNotFound();
         $this->get('/follow-up/program/finished')->assertForbidden();
+    }
+
+    public function test_hr_can_toggle_own_assignment_and_inactive_blocks_program_sessions(): void
+    {
+        ['hr' => $hr, 'otherHr' => $otherHr] = $this->teamPvFixture();
+        $assignment = FollowUpHrAssignment::where('follow_up_hr_id', $hr->id)->firstOrFail();
+        $this->assertTrue($assignment->is_active);
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1'])->assertRedirect();
+        $this->post('/follow-up/program/join')->assertRedirect();
+
+        $this->actingAs($otherHr, 'follow_up_hr');
+        $this->patchJson('/follow-up/hr/create-new-id/'.$assignment->id.'/status', ['is_active' => false])->assertNotFound();
+        $this->actingAs($hr, 'follow_up_hr');
+        $this->patchJson('/follow-up/hr/create-new-id/'.$assignment->id.'/status', ['is_active' => false])
+            ->assertOk()->assertJsonPath('is_active', false);
+        $this->get('/follow-up/program/verify')->assertRedirect(route('follow-up.program.index'));
+        $this->get('/follow-up/program')->assertOk()->assertSee('Enter Your Dist ID Number');
+        $this->get('/follow-up/program/verify')->assertNotFound();
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1'])->assertSessionHasErrors('distributor_id');
+        $this->assertDatabaseCount('follow_up_program_enrollments', 1);
+
+        $this->patchJson('/follow-up/hr/create-new-id/'.$assignment->id.'/status', ['is_active' => true])
+            ->assertOk()->assertJsonPath('is_active', true);
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1'])->assertRedirect();
+        $this->get('/follow-up/program')->assertSee('DAY 1');
+        $this->assertDatabaseCount('follow_up_program_enrollments', 1);
+    }
+
+    public function test_shared_manage_passcode_can_complete_current_program_day(): void
+    {
+        $this->teamPvFixture();
+        FollowUpPasscode::create(['key' => 'shared', 'passcode' => 'SHARED-1']);
+        $this->post('/follow-up/program/lookup', ['distributor_id' => 'D1'])->assertRedirect();
+        $this->post('/follow-up/program/join')->assertRedirect();
+        $this->post('/follow-up/program/complete', ['day' => 2, 'passcode' => 'SHARED-1'])->assertSessionHasErrors('passcode');
+        $this->post('/follow-up/program/complete', ['day' => 1, 'passcode' => 'SHARED-1'])
+            ->assertRedirect(route('follow-up.program.completion', 1));
+        $this->post('/follow-up/program/complete', ['day' => 2, 'passcode' => 'PROGRAM-1'])
+            ->assertRedirect(route('follow-up.program.completion', 2));
+        $this->assertDatabaseCount('follow_up_program_completions', 2);
     }
 
     public function test_day_nine_does_not_activate_blacklisted_user(): void

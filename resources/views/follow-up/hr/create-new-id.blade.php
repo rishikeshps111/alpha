@@ -25,10 +25,10 @@
 </div></div>
 <div class="col-lg-12 mb-3"><div class="main-table-container"><div class="table-container"><div class="table-over">
     <table id="createNewIdsTable" class="align-middle mb-0 table tble-cstm table-img-logo nowrap-th w-100"><thead><tr>
-        <th class="text-center">SL No</th><th class="text-center">Name</th><th class="text-center">Mobile Number</th><th class="text-center">Distributor ID</th><th class="text-center">Passcode</th><th class="text-center">Action</th>
+        <th class="text-center">SL No</th><th class="text-center">Name</th><th class="text-center">Mobile Number</th><th class="text-center">Distributor ID</th><th class="text-center">Passcode</th><th class="text-center">Status</th><th class="text-center">Action</th>
     </tr></thead><tbody>
     @foreach($assignments as $assignment)
-        <tr><td class="text-center">{{ $loop->iteration }}</td><td class="text-center">{{ $assignment->user?->name ?? 'Deleted user' }}</td><td class="text-center">{{ $assignment->user?->phone }}</td><td class="text-center">{{ $assignment->user?->distributor_id }}</td><td class="text-center">{{ $assignment->passcode ?: 'Not set' }}</td><td class="text-center"><div class="action-btns d-flex justify-content-center gap-2">
+        <tr><td class="text-center">{{ $loop->iteration }}</td><td class="text-center">{{ $assignment->user?->name ?? 'Deleted user' }}</td><td class="text-center">{{ $assignment->user?->phone }}</td><td class="text-center">{{ $assignment->user?->distributor_id }}</td><td class="text-center">{{ $assignment->passcode ?: 'Not set' }}</td><td class="text-center"><div class="form-check form-switch d-inline-flex align-items-center gap-2"><input class="form-check-input assignment-status" type="checkbox" role="switch" data-url="{{ route('follow-up.hr.create-new-id.status', $assignment) }}" aria-label="Program access for {{ $assignment->user?->name ?? 'user' }}" @checked($assignment->is_active)><span class="assignment-status-label">{{ $assignment->is_active ? 'Active' : 'Inactive' }}</span></div></td><td class="text-center"><div class="action-btns d-flex justify-content-center gap-2">
             <button type="button" class="btn-edit edit-assignment" data-url="{{ route('follow-up.hr.create-new-id.show', $assignment) }}" aria-label="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
             <form method="POST" action="{{ route('follow-up.hr.create-new-id.destroy', $assignment) }}" class="delete-assignment">@csrf @method('DELETE')<button type="submit" class="btn-delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button></form>
         </div></td></tr>
@@ -51,7 +51,7 @@ $(function () {
     $('#createNewIdsTable').DataTable({
         pageLength: 10,
         order: [[1, 'asc']],
-        columnDefs: [{targets: [0, 5], orderable: false, searchable: false}],
+        columnDefs: [{targets: [0, 5, 6], orderable: false, searchable: false}],
         language: {emptyTable: 'No IDs added yet.'},
         drawCallback: function () {
             const api = this.api();
@@ -103,6 +103,15 @@ $(function () {
             confirmButtonText: 'Remove', confirmButtonColor: '#dc3545'}).then(result => {
             if (result.isConfirmed) form.submit();
         });
+    });
+    $('#createNewIdsTable').on('change', '.assignment-status', function () {
+        const toggle = this;
+        const active = toggle.checked;
+        toggle.disabled = true;
+        $.ajax({url: toggle.dataset.url, method: 'POST', data: {_token: @json(csrf_token()), _method: 'PATCH', is_active: active ? 1 : 0}})
+            .done(response => $(toggle).siblings('.assignment-status-label').text(response.is_active ? 'Active' : 'Inactive'))
+            .fail(() => { toggle.checked = !active; Swal.fire('Error', 'Unable to update status.', 'error'); })
+            .always(() => { toggle.disabled = false; });
     });
 });
 </script>

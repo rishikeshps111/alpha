@@ -162,6 +162,7 @@ Route::prefix('follow-up')->name('follow-up.')->group(function () {
         Route::post('/create-new-id', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'store'])->name('create-new-id.store');
         Route::get('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'show'])->name('create-new-id.show');
         Route::put('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'update'])->name('create-new-id.update');
+        Route::patch('/create-new-id/{assignment}/status', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'updateAssignmentStatus'])->name('create-new-id.status');
         Route::delete('/create-new-id/{assignment}', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'destroy'])->name('create-new-id.destroy');
     });
     Route::get('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'login'])->name('login');

@@ -223,6 +223,16 @@ class HrPortalController extends Controller
         return redirect()->route('follow-up.hr.create-new-id.index')->with('success', 'ID removed.');
     }
 
+    public function updateAssignmentStatus(Request $request, FollowUpHrAssignment $assignment)
+    {
+        $this->authorizeAssignment($assignment);
+        $data = $request->validate(['is_active' => ['required', 'boolean']]);
+        $assignment->update(['is_active' => $data['is_active']]);
+
+        return response()->json(['message' => $assignment->is_active ? 'ID activated.' : 'ID deactivated.',
+            'is_active' => $assignment->is_active]);
+    }
+
     private function authorizeAssignment(FollowUpHrAssignment $assignment): void
     {
         abort_unless($assignment->follow_up_hr_id === Auth::guard('follow_up_hr')->id(), 404);
