@@ -4,11 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\RegistrationApplication;
 use App\Models\RegistrationShareLink;
+use App\Services\RegistrationShareStatusResolver;
 use Illuminate\Http\Request;
 
 class RegistrationShareController extends Controller
 {
-    public function show(Request $request, string $token)
+    public function show(Request $request, string $token, RegistrationShareStatusResolver $statusResolver)
     {
         $shareLink = RegistrationShareLink::with('userGroup')
             ->where('token_hash', hash('sha256', $token))->firstOrFail();
@@ -17,7 +18,6 @@ class RegistrationShareController extends Controller
 
         $query = RegistrationApplication::query()
             ->with(['state:id,name', 'district:id,name', 'language:id,name', 'userGroup:id,name'])
-            ->with('guestSession:id,registration_application_id,wfa_owner_name,unlocked_at')
             ->whereBetween('created_at', [
                 $shareLink->start_date->format('Y-m-d').' 00:00:00',
                 $shareLink->end_date->format('Y-m-d').' 23:59:59',
@@ -34,15 +34,15 @@ class RegistrationShareController extends Controller
                     ->orWhereHas('state', fn ($q) => $q->where('name', 'like', $like))
                     ->orWhereHas('district', fn ($q) => $q->where('name', 'like', $like))
                     ->orWhereHas('language', fn ($q) => $q->where('name', 'like', $like))
-                    ->orWhereHas('userGroup', fn ($q) => $q->where('name', 'like', $like))
-                    ->orWhereHas('guestSession', fn ($q) => $q->where('wfa_owner_name', 'like', $like));
+                    ->orWhereHas('userGroup', fn ($q) => $q->where('name', 'like', $like));
             });
         }
 
         $registrations = $query->orderByDesc('created_at')->orderByDesc('id')
             ->paginate(20)->withQueryString();
+        $statuses = $statusResolver->statuses($registrations->getCollection());
 
-        return response()->view('registration-share.show', compact('shareLink', 'registrations', 'search'))
+        return response()->view('registration-share.show', compact('shareLink', 'registrations', 'search', 'statuses'))
             ->header('Cache-Control', 'private, no-store');
     }
 }
