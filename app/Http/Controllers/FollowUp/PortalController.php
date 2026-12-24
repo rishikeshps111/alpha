@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FollowUpAdmin;
 use App\Models\FollowUpHr;
 use App\Models\User;
+use App\Services\FollowUpDownlineTree;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -90,15 +91,27 @@ class PortalController extends Controller
     {
         $term = trim((string) $request->input('q', ''));
         $admin = Auth::guard('follow_up_admin')->user();
-        $users = $this->eligibleHrUsers($admin)
+        $tree = $this->downlineTree($admin);
+        $users = $this->eligibleHrUsers($admin, $tree)
             ->when($term !== '', fn ($query) => $query->where(fn ($match) => $match
                 ->where('name', 'like', '%'.$term.'%')->orWhere('distributor_id', 'like', '%'.$term.'%')))
-            ->orderByRaw('CASE WHEN users.id = ? THEN 0 ELSE 1 END', [$admin->user_id])
-            ->orderBy('name')->limit(20)->get(['id', 'name', 'distributor_id']);
-        return response()->json(['results' => $users->map(fn (User $user) => [
-            'id' => $user->id, 'text' => $user->name.' ('.$user->distributor_id.')',
+            ->get(['id', 'name', 'distributor_id']);
+        return response()->json(['results' => $users->map(function (User $user) use ($tree) {
+            $path = [];
+            $id = $user->id;
+            while (isset($tree[$id])) {
+                array_unshift($path, $tree[$id]['name']);
+                $id = $tree[$id]['upline_id'];
+            }
+            return [
+            'id' => $user->id, 'text' => $user->name,
             'name' => $user->name, 'distributor_id' => $user->distributor_id,
-        ])->all()]);
+            'sort_path' => implode(' › ', $path),
+            ];
+        })->sortBy('sort_path')->values()->map(function (array $user) {
+            unset($user['sort_path']);
+            return $user;
+        })->all()]);
     }
 
     public function store(Request $request)
@@ -167,7 +180,7 @@ class PortalController extends Controller
         ]);
         $user = $this->eligibleHrUsers($admin)->whereKey($data['user_id'])->first();
         if (! $user) {
-            throw ValidationException::withMessages(['user_id' => 'Select this admin or a direct TM/DM downline user.']);
+            throw ValidationException::withMessages(['user_id' => 'Select a TM/DM user in your downline tree.']);
         }
         if (FollowUpHr::query()->where('follow_up_admin_id', $admin->id)->where('user_id', $user->id)
             ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
@@ -180,12 +193,17 @@ class PortalController extends Controller
         return $data;
     }
 
-    private function eligibleHrUsers(FollowUpAdmin $admin): Builder
+    private function eligibleHrUsers(FollowUpAdmin $admin, ?array $tree = null): Builder
     {
+        $tree ??= $this->downlineTree($admin);
         return User::query()->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
-            ->where(fn (Builder $query) => $query->whereKey($admin->user_id)
-                ->orWhere(fn (Builder $downline) => $downline->where('upline_id', $admin->user_id)
-                    ->whereHas('skillLevel', fn (Builder $skill) => $skill->whereIn('code', ['TM', 'DM']))));
+            ->whereKey(array_keys($tree))
+            ->whereHas('skillLevel', fn (Builder $skill) => $skill->whereIn('code', ['TM', 'DM']));
+    }
+
+    private function downlineTree(FollowUpAdmin $admin): array
+    {
+        return app(FollowUpDownlineTree::class)->descendants((int) $admin->user_id);
     }
 
     private function throwHrUniqueError(array $data, ?FollowUpHr $hr = null): never

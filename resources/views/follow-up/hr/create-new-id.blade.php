@@ -62,7 +62,7 @@ $(function () {
     });
     const base = @json(route('follow-up.hr.create-new-id.index'));
     const user = $('#userId');
-    user.select2({width: '100%', placeholder: 'Search direct downline by name', allowClear: true, ajax: {
+    user.select2({width: '100%', placeholder: 'Search LM, TM, or DM users in your downline', allowClear: true, ajax: {
         url: @json(route('follow-up.hr.create-new-id.users')), dataType: 'json', delay: 250,
         data: params => ({q: params.term || ''}), processResults: data => data
     }});

@@ -149,7 +149,7 @@
     <script>
         $(function () {
             const base = @json(route('follow-up.hrs.index')), usersUrl = @json(route('follow-up.hrs.users')), csrf = @json(csrf_token()), user = $('#followUpHrUser');
-            user.select2({ width: '100%', placeholder: 'Search yourself or direct TM/DM downline', allowClear: true, ajax: { url: usersUrl, dataType: 'json', delay: 250, data: p => ({ q: p.term || '' }), processResults: d => d } });
+            user.select2({ width: '100%', placeholder: 'Search TM/DM users in your downline tree', allowClear: true, ajax: { url: usersUrl, dataType: 'json', delay: 250, data: p => ({ q: p.term || '' }), processResults: d => d } });
             user.on('select2:select', e => $('#followUpHrDistributor').val(e.params.data.distributor_id || ''));
             user.on('select2:clear', () => $('#followUpHrDistributor').val(''));
             $('#followUpHrsTable').on('xhr.dt', function (e, s, json) { if (!json) return; const n = Number(json.recordsTotal) || 0; $('#followUpHrCount').text(n + ' ' + (n === 1 ? 'HR' : 'HRs')); });

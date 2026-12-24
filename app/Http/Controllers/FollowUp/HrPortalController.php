@@ -7,6 +7,7 @@ use App\Models\FollowUpHr;
 use App\Models\FollowUpHrAssignment;
 use App\Models\FollowUpProgramCompletion;
 use App\Models\User;
+use App\Services\FollowUpDownlineTree;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -147,15 +148,27 @@ class HrPortalController extends Controller
     {
         $term = trim((string) $request->input('q', ''));
         $hr = Auth::guard('follow_up_hr')->user();
-        $users = User::query()->where('upline_id', $hr->user_id)
-            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+        $tree = app(FollowUpDownlineTree::class)->descendants((int) $hr->user_id);
+        $users = $this->eligibleAssignmentUsers($tree)
             ->when($term !== '', fn ($query) => $query->where('name', 'like', '%'.$term.'%'))
-            ->orderBy('name')->limit(20)->get(['id', 'name', 'phone', 'distributor_id']);
+            ->get(['id', 'name', 'phone', 'distributor_id']);
 
-        return response()->json(['results' => $users->map(fn (User $user) => [
-            'id' => $user->id, 'text' => $user->name.' ('.$user->distributor_id.')',
-            'name' => $user->name, 'phone' => $user->phone, 'distributor_id' => $user->distributor_id,
-        ])->all()]);
+        return response()->json(['results' => $users->map(function (User $user) use ($tree) {
+            $path = [];
+            $id = $user->id;
+            while (isset($tree[$id])) {
+                array_unshift($path, $tree[$id]['name']);
+                $id = $tree[$id]['upline_id'];
+            }
+            return [
+                'id' => $user->id, 'text' => $user->name,
+                'name' => $user->name, 'phone' => $user->phone, 'distributor_id' => $user->distributor_id,
+                'sort_path' => implode(' › ', $path),
+            ];
+        })->sortBy('sort_path')->values()->map(function (array $user) {
+            unset($user['sort_path']);
+            return $user;
+        })->all()]);
     }
 
     public function store(Request $request)
@@ -219,10 +232,10 @@ class HrPortalController extends Controller
     {
         $data = $request->validate(['user_id' => ['required', 'integer']]);
         $hr = Auth::guard('follow_up_hr')->user();
-        $user = User::query()->whereKey($data['user_id'])->where('upline_id', $hr->user_id)
-            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')->first();
+        $tree = app(FollowUpDownlineTree::class)->descendants((int) $hr->user_id);
+        $user = $this->eligibleAssignmentUsers($tree)->whereKey($data['user_id'])->first();
         if (! $user) {
-            throw ValidationException::withMessages(['user_id' => 'Select a user directly under this HR.']);
+            throw ValidationException::withMessages(['user_id' => 'Select an LM, TM, or DM user in your downline tree.']);
         }
         if (FollowUpHrAssignment::query()->where('follow_up_hr_id', $hr->id)->where('user_id', $user->id)
             ->when($assignment, fn ($query) => $query->whereKeyNot($assignment->id))->exists()) {
@@ -230,5 +243,12 @@ class HrPortalController extends Controller
         }
 
         return $user->id;
+    }
+
+    private function eligibleAssignmentUsers(array $tree): \Illuminate\Database\Eloquent\Builder
+    {
+        return User::query()->whereKey(array_keys($tree))
+            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+            ->whereHas('skillLevel', fn ($query) => $query->whereIn('code', ['LM', 'TM', 'DM']));
     }
 }

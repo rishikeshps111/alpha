@@ -365,7 +365,7 @@ class FollowUpModuleTest extends TestCase
         $this->get('/follow-up/hrs')->assertRedirect(route('follow-up.login'));
     }
 
-    public function test_follow_up_admin_manages_only_direct_downline_hrs_and_own_records(): void
+    public function test_follow_up_admin_manages_downline_hrs_and_own_records(): void
     {
         $first = DB::table('users')->insertGetId(['name' => 'Priya', 'distributor_id' => 'D300']);
         $second = DB::table('users')->insertGetId(['name' => 'Arun', 'distributor_id' => 'D200']);
@@ -377,12 +377,14 @@ class FollowUpModuleTest extends TestCase
         $secondAdmin = FollowUpAdmin::create(['user_id' => $second, 'passcode' => 'HR2002']);
         $this->actingAs($firstAdmin, 'follow_up_admin');
         $this->getJson('/follow-up/hrs/users?q=D301')->assertOk()->assertJsonCount(1, 'results')->assertJsonPath('results.0.id', $direct);
-        $this->postJson('/follow-up/hrs', ['user_id' => $grandchild, 'passcode' => 'HR-3'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->getJson('/follow-up/hrs/users?q=D302')->assertJsonPath('results.0.id', $grandchild)
+            ->assertJsonPath('results.0.text', 'Grandchild');
+        $this->postJson('/follow-up/hrs', ['user_id' => $grandchild, 'passcode' => 'HR-3'])->assertCreated();
         $this->postJson('/follow-up/hrs', ['user_id' => $other, 'passcode' => 'HR-4'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
         $this->postJson('/follow-up/hrs', ['user_id' => $direct])->assertUnprocessable()->assertJsonValidationErrors('passcode');
         $this->postJson('/follow-up/hrs', ['user_id' => $direct, 'passcode' => 'HR-1'])->assertCreated();
-        $hr = FollowUpHr::firstOrFail();
-        $this->assertNotSame('HR-1', DB::table('follow_up_hrs')->value('passcode'));
+        $hr = FollowUpHr::where('user_id', $direct)->firstOrFail();
+        $this->assertNotSame('HR-1', DB::table('follow_up_hrs')->where('id', $hr->id)->value('passcode'));
         $this->assertSame(FollowUpHr::passcodeHash('HR-1'), $hr->passcode_hash);
         $this->postJson('/follow-up/hrs', ['user_id' => $direct, 'passcode' => 'HR-2'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
         $this->postJson('/follow-up/hrs', ['user_id' => $alternate, 'passcode' => 'HR-1'])->assertUnprocessable()->assertJsonValidationErrors('passcode');
@@ -392,7 +394,7 @@ class FollowUpModuleTest extends TestCase
         $this->assertSame('HR-2', $hr->fresh()->passcode);
         $this->get('/follow-up/hrs')->assertSee('id="followUpHrPasscode"', false)->assertDontSee('value="SHARED-1"', false);
         $this->getJson('/follow-up/hrs?draw=1&start=0&length=10', ['X-Requested-With' => 'XMLHttpRequest'])
-            ->assertJsonPath('recordsTotal', 1)->assertJsonPath('data.0.passcode', 'HR-2');
+            ->assertJsonPath('recordsTotal', 2);
         $this->getJson('/follow-up/hrs/'.$hr->id)->assertJsonPath('data.passcode', 'HR-2');
         $this->actingAs($secondAdmin, 'follow_up_admin');
         $this->getJson('/follow-up/hrs/'.$hr->id)->assertNotFound();
@@ -403,25 +405,27 @@ class FollowUpModuleTest extends TestCase
         $this->deleteJson('/follow-up/hrs/'.$hr->id)->assertOk();
     }
 
-    public function test_follow_up_hr_picker_and_save_accept_self_or_direct_tm_dm_users(): void
+    public function test_follow_up_hr_picker_and_save_accept_only_tm_dm_descendants(): void
     {
         $self = DB::table('users')->insertGetId(['name' => 'Admin Self', 'distributor_id' => 'SELF', 'skill_level_id' => 1]);
         $tm = DB::table('users')->insertGetId(['name' => 'Direct TM', 'distributor_id' => 'TM1', 'upline_id' => $self, 'skill_level_id' => 2]);
         $dm = DB::table('users')->insertGetId(['name' => 'Direct DM', 'distributor_id' => 'DM1', 'upline_id' => $self]);
         $lm = DB::table('users')->insertGetId(['name' => 'Direct LM', 'distributor_id' => 'LM1', 'upline_id' => $self, 'skill_level_id' => 1]);
         $grandchild = DB::table('users')->insertGetId(['name' => 'Grandchild DM', 'distributor_id' => 'DM2', 'upline_id' => $tm]);
+        $deep = DB::table('users')->insertGetId(['name' => 'Deep TM', 'distributor_id' => 'TM3', 'upline_id' => $lm, 'skill_level_id' => 2]);
         $outside = DB::table('users')->insertGetId(['name' => 'Outside TM', 'distributor_id' => 'TM2', 'skill_level_id' => 2]);
         $admin = FollowUpAdmin::create(['user_id' => $self, 'passcode' => 'ADMIN-SELF']);
         $this->actingAs($admin, 'follow_up_admin');
 
         $ids = array_column($this->getJson('/follow-up/hrs/users')->assertOk()->json('results'), 'id');
-        foreach ([$self, $tm, $dm] as $id) $this->assertContains($id, $ids);
-        foreach ([$lm, $grandchild, $outside] as $id) $this->assertNotContains($id, $ids);
-        foreach ([$lm, $grandchild, $outside] as $id) {
+        foreach ([$tm, $dm, $grandchild, $deep] as $id) $this->assertContains($id, $ids);
+        foreach ([$self, $lm, $outside] as $id) $this->assertNotContains($id, $ids);
+        foreach ([$self, $lm, $outside] as $id) {
             $this->postJson('/follow-up/hrs', ['user_id' => $id, 'passcode' => 'REJECT-'.$id])
                 ->assertUnprocessable()->assertJsonValidationErrors('user_id');
         }
-        $this->postJson('/follow-up/hrs', ['user_id' => $self, 'passcode' => 'SELF-HR'])->assertCreated();
+        $this->getJson('/follow-up/hrs/users?q=TM3')->assertJsonPath('results.0.text', 'Deep TM');
+        $this->postJson('/follow-up/hrs', ['user_id' => $deep, 'passcode' => 'DEEP-HR'])->assertCreated();
         $this->postJson('/follow-up/hrs', ['user_id' => $tm, 'passcode' => 'TM-HR'])->assertCreated();
         $hr = FollowUpHr::where('user_id', $tm)->firstOrFail();
         $this->putJson('/follow-up/hrs/'.$hr->id, ['user_id' => $dm, 'passcode' => 'DM-HR'])->assertOk();
@@ -548,25 +552,36 @@ class FollowUpModuleTest extends TestCase
         $adminUser = DB::table('users')->insertGetId(['name' => 'Admin', 'distributor_id' => 'A1']);
         $hrUser = DB::table('users')->insertGetId(['name' => 'HR One', 'distributor_id' => 'H1', 'upline_id' => $adminUser]);
         $otherHrUser = DB::table('users')->insertGetId(['name' => 'HR Two', 'distributor_id' => 'H2', 'upline_id' => $adminUser]);
-        $direct = DB::table('users')->insertGetId(['name' => 'Priya', 'phone' => '9876543210', 'distributor_id' => 'D1', 'upline_id' => $hrUser]);
+        $direct = DB::table('users')->insertGetId(['name' => 'Priya', 'phone' => '9876543210', 'distributor_id' => 'D1', 'upline_id' => $hrUser, 'skill_level_id' => 1]);
         $alternate = DB::table('users')->insertGetId(['name' => 'Anita', 'phone' => '9000000000', 'distributor_id' => 'D2', 'upline_id' => $hrUser]);
-        $grandchild = DB::table('users')->insertGetId(['name' => 'Grandchild', 'distributor_id' => 'G1', 'upline_id' => $direct]);
+        $grandchild = DB::table('users')->insertGetId(['name' => 'Grandchild', 'distributor_id' => 'G1', 'upline_id' => $direct, 'skill_level_id' => 2]);
+        $deep = DB::table('users')->insertGetId(['name' => 'Deep DM', 'distributor_id' => 'G2', 'upline_id' => $grandchild]);
+        $outside = DB::table('users')->insertGetId(['name' => 'Outside', 'distributor_id' => 'O1', 'upline_id' => $otherHrUser]);
+        $ineligible = DB::table('users')->insertGetId(['name' => 'Ineligible', 'distributor_id' => 'X1', 'upline_id' => $hrUser, 'skill_level_id' => 4]);
         $admin = FollowUpAdmin::create(['user_id' => $adminUser, 'passcode' => 'ADMIN-1']);
         $hr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $hrUser, 'passcode' => 'HR-1']);
         $otherHr = FollowUpHr::create(['follow_up_admin_id' => $admin->id, 'user_id' => $otherHrUser, 'passcode' => 'HR-2']);
 
         $this->actingAs($hr, 'follow_up_hr');
         $this->getJson('/follow-up/hr/create-new-id/users?q=Pri')->assertOk()->assertJsonCount(1, 'results')
-            ->assertJsonPath('results.0.phone', '9876543210')->assertJsonPath('results.0.distributor_id', 'D1');
-        $this->getJson('/follow-up/hr/create-new-id/users?q=Grandchild')->assertJsonCount(0, 'results');
-        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $grandchild, 'passcode' => 'DIRECT-1'])->assertUnprocessable()->assertJsonValidationErrors('user_id');
+            ->assertJsonPath('results.0.text', 'Priya')->assertJsonPath('results.0.phone', '9876543210')->assertJsonPath('results.0.distributor_id', 'D1');
+        $ids = array_column($this->getJson('/follow-up/hr/create-new-id/users')->assertOk()->json('results'), 'id');
+        foreach ([$direct, $alternate, $grandchild, $deep] as $id) $this->assertContains($id, $ids);
+        foreach ([$hrUser, $outside, $ineligible] as $id) {
+            $this->assertNotContains($id, $ids);
+            $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $id, 'passcode' => 'REJECT-'.$id])
+                ->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        }
+        $this->getJson('/follow-up/hr/create-new-id/users?q=Grandchild')->assertJsonPath('results.0.text', 'Grandchild');
+        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $grandchild, 'passcode' => 'GRANDCHILD'])->assertRedirect();
+        $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $deep, 'passcode' => 'DEEP'])->assertRedirect();
         $this->postJson('/follow-up/hr/create-new-id', ['user_id' => $direct])->assertUnprocessable()->assertJsonValidationErrors('passcode');
         $this->post('/follow-up/hr/create-new-id', ['user_id' => $direct, 'passcode' => 'DIRECT-1', 'phone' => 'spoof', 'distributor_id' => 'spoof'])
             ->assertRedirect(route('follow-up.hr.create-new-id.index'));
-        $assignment = FollowUpHrAssignment::firstOrFail();
+        $assignment = FollowUpHrAssignment::where('user_id', $direct)->firstOrFail();
         $this->assertSame($direct, $assignment->user_id);
         $this->assertSame('DIRECT-1', $assignment->passcode);
-        $this->assertNotSame('DIRECT-1', DB::table('follow_up_hr_assignments')->value('passcode'));
+        $this->assertNotSame('DIRECT-1', DB::table('follow_up_hr_assignments')->where('id', $assignment->id)->value('passcode'));
         $this->get('/follow-up/hr/create-new-id')->assertSee('Priya')->assertSee('9876543210')->assertSee('D1')->assertDontSee('spoof')
             ->assertSee('id="userPhone" type="text" class="form-control shadow-none" placeholder="Enter Mobile Number" disabled', false)
             ->assertSee('id="userDistributor" type="text" class="form-control shadow-none" placeholder="Enter Distributor ID" disabled', false);
@@ -589,7 +604,7 @@ class FollowUpModuleTest extends TestCase
         $this->deleteJson('/follow-up/hr/create-new-id/'.$assignment->id)->assertNotFound();
         $this->actingAs($hr, 'follow_up_hr');
         $this->delete('/follow-up/hr/create-new-id/'.$assignment->id)->assertRedirect();
-        $this->assertDatabaseCount('follow_up_hr_assignments', 0);
+        $this->assertDatabaseCount('follow_up_hr_assignments', 2);
     }
 
     public function test_hr_edit_links_can_save_partial_values_reload_update_and_clear(): void
