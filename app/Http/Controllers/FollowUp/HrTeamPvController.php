@@ -23,7 +23,17 @@ class HrTeamPvController extends Controller
             'month' => ['nullable', 'integer', 'between:1,12'],
         ]);
         $hrId = Auth::guard('follow_up_hr')->id();
+        $currentStart = now('Asia/Kolkata')->startOfMonth();
+        $previousStart = $currentStart->copy()->subMonthNoOverflow();
+        $currentMonthLabel = $currentStart->format('M Y');
+        $previousMonthLabel = $previousStart->format('M Y');
         $records = FollowUpHrTeamPv::query()->with('line')->withSum('members as total_pv', 'pv')
+            ->withSum(['members as current_month_pv' => fn ($query) => $query
+                ->where('start_date', '<=', $currentStart->copy()->endOfMonth()->toDateString())
+                ->where('end_date', '>=', $currentStart->toDateString())], 'pv')
+            ->withSum(['members as previous_month_pv' => fn ($query) => $query
+                ->where('start_date', '<=', $previousStart->copy()->endOfMonth()->toDateString())
+                ->where('end_date', '>=', $previousStart->toDateString())], 'pv')
             ->where('follow_up_hr_id', $hrId)
             ->when(($filters['year'] ?? null) || ($filters['month'] ?? null), fn ($query) => $query
                 ->whereHas('members', function ($members) use ($filters): void {
@@ -33,7 +43,7 @@ class HrTeamPvController extends Controller
             ->orderBy('start_date', 'desc')->orderBy('id', 'desc')->get();
         if ($request->ajax()) {
             return response()->json([
-                'html' => view('follow-up.hr.partials.team-pv-cards', compact('records'))->render(),
+                'html' => view('follow-up.hr.partials.team-pv-cards', compact('records', 'currentMonthLabel', 'previousMonthLabel'))->render(),
             ]);
         }
         $years = FollowUpHrTeamPvMember::query()->whereHas('teamPv', fn ($query) => $query->where('follow_up_hr_id', $hrId))
@@ -50,7 +60,7 @@ class HrTeamPvController extends Controller
                 'phone' => $user->phone, 'whatsapp_no' => $user->whatsapp_no,
             ])->values();
 
-        return view('follow-up.hr.team-pv-list', compact('records', 'years', 'availableLines', 'assignmentUsers'));
+        return view('follow-up.hr.team-pv-list', compact('records', 'years', 'availableLines', 'assignmentUsers', 'currentMonthLabel', 'previousMonthLabel'));
     }
 
     public function show(FollowUpHrTeamPv $teamPv)

@@ -55,7 +55,11 @@
     </ul>
 </div></div></aside>
 <div class="main-content">
-    <div class="topbar"><h5 class="mb-0">@yield('title')</h5><div class="top-right-end"><form method="POST" action="{{ route('follow-up.hr.logout') }}">@csrf<button type="submit" class="btn btn-danger btn-sm"><i class="fa-solid fa-right-from-bracket me-1"></i> Logout</button></form></div></div>
+    <div class="topbar"><h5 class="mb-0">@yield('title')</h5><div class="top-right-end">
+        @if(Auth::guard('follow_up_admin')->check() && Auth::guard('follow_up_admin')->id() === $hr->follow_up_admin_id && (int) session('follow_up_hr_impersonator') === Auth::guard('follow_up_admin')->id())
+            <form method="POST" action="{{ route('follow-up.hr.back-to-admin') }}">@csrf<button type="submit" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Admin</button></form>
+        @endif
+        <form method="POST" action="{{ route('follow-up.hr.logout') }}">@csrf<button type="submit" class="btn btn-danger btn-sm"><i class="fa-solid fa-right-from-bracket me-1"></i> Logout</button></form></div></div>
     <div class="page-content"><section class="section dashboard"><div class="row">
         <div class="col-lg-12"><div class="hr-info"><h3>{{ $hr->user?->name }}</h3><span>Dist ID: {{ $hr->user?->distributor_id }}</span></div></div>
         @yield('content')

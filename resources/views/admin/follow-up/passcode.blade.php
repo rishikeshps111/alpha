@@ -3,7 +3,7 @@
 @section('content')
 <div class="pagetitle"><h1>Manage Passcode</h1></div>
 <section class="section dashboard section-top-padding"><div class="main-table-container">
-    <div class="tb-title"><div><h5>Manage Passcode</h5></div></div>
+    <div class="tb-title"><div><h5>Manage Passcode</h5><small>Auto generated daily at 4:00 AM IST. You can edit and save it any time; the next daily generation will replace it.</small></div></div>
     <form id="followUpPasscodeForm" class="row align-items-end o-f-inp">
         <div class="col-md-6 mb-3"><label for="sharedFollowUpPasscode">Passcode</label><input id="sharedFollowUpPasscode" type="text" class="form-control shadow-none" maxlength="255" value="{{ $passcode }}" required></div>
         <div id="followUpPasscodeErrors" class="col-12 text-danger small mb-2"></div>

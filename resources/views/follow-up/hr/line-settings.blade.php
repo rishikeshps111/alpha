@@ -8,7 +8,7 @@
     <form id="lineForm" method="POST" action="{{ route('follow-up.hr.lines.store') }}" class="row">
         @csrf
         <div id="lineMethod"></div>
-        <div class="col-lg-6 mb-3 o-f-inp"><label for="lineName">Enter Line</label><input id="lineName" type="text" name="name" class="form-control shadow-none" placeholder="Enter Line" maxlength="255" value="{{ old('name') }}" required></div>
+        <div class="col-lg-6 mb-3 o-f-inp"><label for="lineName">Create New Line</label><input id="lineName" type="text" name="name" class="form-control shadow-none" placeholder="Create New Line" maxlength="255" value="{{ old('name') }}" required></div>
         <div class="col-lg-6 mb-3 o-f-inp"><label for="lineStatus">Status</label><select id="lineStatus" name="status" class="form-select shadow-none"><option value="Active" @selected(old('status', 'Active') === 'Active')>Active</option><option value="Inactive" @selected(old('status') === 'Inactive')>Inactive</option></select></div>
         <div class="col-lg-12 text-end"><button id="cancelLineEdit" type="button" class="btn btn-outline-secondary d-none">Cancel</button> <button type="submit" class="add-btn"><span id="lineSubmitLabel">Submit</span></button></div>
     </form>

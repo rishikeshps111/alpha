@@ -47,6 +47,8 @@ use Illuminate\Support\Facades\Route;
 // });
 
 Route::get('/', [FrontendController::class, 'home'])->name('home');
+Route::get('/registration-share/{token}', [\App\Http\Controllers\RegistrationShareController::class, 'show'])
+    ->where('token', '[a-f0-9]{64}')->name('registration-share.show');
 Route::get('about-us', [FrontendController::class, 'aboutus'])->name('aboutus');
 //  Route::get('about-us', [FrontendController::class, 'aboutus'])->name('aboutus');
  Route::get('jobs', [FrontendController::class, 'jobs'])->name('jobs');
@@ -142,6 +144,7 @@ Route::prefix('follow-up')->name('follow-up.')->group(function () {
     Route::post('/hr/login', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'authenticate'])->name('hr.login.submit');
     Route::middleware('follow-up.hr.auth')->prefix('hr')->name('hr.')->group(function () {
         Route::post('/logout', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'logout'])->name('logout');
+        Route::post('/back-to-admin', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'returnToAdmin'])->name('back-to-admin');
         Route::get('/check-now', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'checkNow'])->name('check-now');
         Route::patch('/check-now/{completion}/mark', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'saveCheckNowMark'])->name('check-now.mark');
         Route::get('/edit', [\App\Http\Controllers\FollowUp\HrPortalController::class, 'editLinks'])->name('edit');
@@ -165,9 +168,11 @@ Route::prefix('follow-up')->name('follow-up.')->group(function () {
     Route::post('/login', [\App\Http\Controllers\FollowUp\PortalController::class, 'authenticate'])->name('login.submit');
     Route::middleware('follow-up.auth')->group(function () {
         Route::post('/logout', [\App\Http\Controllers\FollowUp\PortalController::class, 'logout'])->name('logout');
+        Route::post('/back-to-admin', [\App\Http\Controllers\FollowUp\PortalController::class, 'returnToAdmin'])->name('back-to-admin');
         Route::get('/hrs/users', [\App\Http\Controllers\FollowUp\PortalController::class, 'searchUsers'])->name('hrs.users');
         Route::get('/hrs', [\App\Http\Controllers\FollowUp\PortalController::class, 'index'])->name('hrs.index');
         Route::post('/hrs', [\App\Http\Controllers\FollowUp\PortalController::class, 'store'])->name('hrs.store');
+        Route::post('/hrs/{hr}/enter', [\App\Http\Controllers\FollowUp\PortalController::class, 'enterHr'])->name('hrs.enter');
         Route::get('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'show'])->name('hrs.show');
         Route::put('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'update'])->name('hrs.update');
         Route::delete('/hrs/{hr}', [\App\Http\Controllers\FollowUp\PortalController::class, 'destroy'])->name('hrs.destroy');
@@ -285,12 +290,15 @@ Route::prefix('admin')->group(function () {
         Route::get('/recruitment-app', [\App\Http\Controllers\Admin\RecruitmentAppController::class, 'index'])->name('recruitment-app.index');
         Route::get('/recruitment-app/{visitor}', [\App\Http\Controllers\Admin\RecruitmentAppController::class, 'show'])->whereNumber('visitor')->name('recruitment-app.show');
         Route::get('/registration-app', [RegistrationAppController::class, 'index'])->name('registration-app.index');
+        Route::post('/registration-app/share-links', [\App\Http\Controllers\Admin\RegistrationShareController::class, 'store'])->name('registration-app.share-links.store');
+        Route::delete('/registration-app/share-links/{shareLink}', [\App\Http\Controllers\Admin\RegistrationShareController::class, 'destroy'])->name('registration-app.share-links.destroy');
         Route::get('/registration-app/data', [RegistrationAppController::class, 'data'])->name('registration-app.data');
         Route::post('/registration-app/video/activate', [\App\Http\Controllers\Admin\RegistrationVideoController::class, 'activate'])->name('registration-app.video.activate');
         Route::delete('/registration-app/video/{video}', [\App\Http\Controllers\Admin\RegistrationVideoController::class, 'destroy'])->name('registration-app.video.destroy');
         Route::get('/registration-app/create', [RegistrationAppController::class, 'create'])->name('registration-app.create');
         Route::post('/registration-app', [RegistrationAppController::class, 'store'])->name('registration-app.store');
         Route::post('/registration-app/{registrationApplication}/whatsapp-share', [RegistrationAppController::class, 'markWhatsappShared'])->name('registration-app.whatsapp-share');
+        Route::delete('/registration-app/{registrationApplication}', [RegistrationAppController::class, 'destroy'])->name('registration-app.destroy');
         Route::get('/registration-app/states/{state}/districts', [RegistrationAppController::class, 'districts'])->name('registration-app.districts');
         Route::get('/registration-app/export', [RegistrationAppController::class, 'export'])->name('registration-app.export');
         Route::post('/registration-app/selected-export', [RegistrationAppController::class, 'selectedExport'])->name('registration-app.selected-export');

@@ -52,6 +52,10 @@ class ApiAuth
             return response()->json(['message' => 'Invalid token'], 401);
         }
 
+        if (!in_array((string) $user->status, ['Active', 'active'], true)) {
+            return response()->json(['status' => false, 'message' => 'Your account is inactive. Please contact admin.'], 403);
+        }
+
         $request->setUserResolver(fn () => $user);
 
         return $next($request);

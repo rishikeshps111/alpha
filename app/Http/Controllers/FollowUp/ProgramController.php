@@ -9,6 +9,7 @@ use App\Models\FollowUpProgramCompletion;
 use App\Models\FollowUpProgramEnrollment;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -108,7 +109,12 @@ class ProgramController extends Controller
         }
         RateLimiter::clear($key);
         try {
-            $enrollment->completions()->create(['day' => $day, 'share_token' => Str::random(48)]);
+            DB::transaction(function () use ($assignment, $enrollment, $day): void {
+                $enrollment->completions()->create(['day' => $day, 'share_token' => Str::random(48)]);
+                if ($day === 9) {
+                    $assignment->user()->where('status', 'Inactive')->update(['status' => 'Active']);
+                }
+            });
         } catch (UniqueConstraintViolationException) {
             // A repeated submission must not advance another day.
         }

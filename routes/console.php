@@ -6,6 +6,7 @@ use App\Models\SessionSchedule;
 use App\Models\MuxVideo;
 use App\Models\Banner;
 use App\Models\User;
+use App\Models\FollowUpPasscode;
 use App\Services\MuxService;
 use App\Services\ZoomAttendanceReportService;
 use App\Services\ZoomRegistrantPreparationService;
@@ -135,6 +136,12 @@ Artisan::command('lucky-draw:finalize-due', function (\App\Services\LuckyDrawFin
     $this->info('Finalized '.$finalizer->finalizeDue().' due Lucky Draw(s).');
 })->purpose('Finalize due Lucky Draw wheels and winners.');
 Schedule::command('lucky-draw:finalize-due')->everyMinute()->withoutOverlapping()->timezone('Asia/Kolkata');
+
+Artisan::command('follow-up:rotate-passcode', function () {
+    FollowUpPasscode::updateOrCreate(['key' => 'shared'], ['passcode' => (string) random_int(100000, 999999)]);
+    $this->info('Shared Follow Up passcode generated.');
+})->purpose('Generate the daily shared Follow Up passcode.');
+Schedule::command('follow-up:rotate-passcode')->dailyAt('04:00')->timezone('Asia/Kolkata')->withoutOverlapping();
 
 Artisan::command('mobile:enable-push {project}', function () {
     try {

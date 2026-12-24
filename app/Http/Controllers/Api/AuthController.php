@@ -113,6 +113,7 @@ class AuthController extends Controller
         $user->line_id = $request->line;
         $user->password = Hash::make($request->password);
         $user->show_password = $request->password;
+        $user->status = 'Inactive';
 
         $profileImage = null;
 
@@ -125,7 +126,6 @@ class AuthController extends Controller
         }
 
         $user->save();
-        $token = $this->issueApiToken($user);
 
         app(NewUserNotificationService::class)->notify($user);
 
@@ -133,7 +133,6 @@ class AuthController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'Signup successful',
-            'token' => $token,
             'data' => [
                 'name' => $user->name,
                 'distributor_id' => $user->distributor_id,

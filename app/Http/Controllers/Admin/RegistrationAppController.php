@@ -5,19 +5,26 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\RegistrationApplication;
 use App\Models\RegistrationDistrict;
+use App\Models\RegistrationGuestSession;
 use App\Models\RegistrationLanguage;
+use App\Models\Role;
+use App\Models\RegistrationShareLink;
 use App\Models\RegistrationState;
 use App\Models\RegistrationUserGroup;
 use App\Services\RegistrationApplicationAssignmentService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class RegistrationAppController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $canShare = (int) $request->user('admin')?->role_id === Role::PRIMARY_ROLE_ID;
         return view('admin.registration-app.index', [
+            'canShare' => $canShare,
+            'shareLinks' => $canShare ? RegistrationShareLink::with('userGroup')->latest('id')->get() : null,
             'userGroups' => RegistrationUserGroup::query()->orderBy('sort_order')->get(['id', 'name']),
             'registrationVideos' => \App\Models\MuxVideo::where('registration_only', true)->latest('id')->get(),
             'activeVideo' => \App\Models\RegistrationVideoSetting::find(1)?->video,
@@ -26,6 +33,7 @@ class RegistrationAppController extends Controller
 
     public function data(Request $request)
     {
+        $canDelete = (int) $request->user('admin')?->role_id === Role::PRIMARY_ROLE_ID;
         $query = RegistrationApplication::with(['state:id,name', 'district:id,name', 'language:id,name', 'userGroup:id,name'])
             ->with('guestSession:id,registration_application_id,wfa_owner_name,unlocked_at')
             ->select('registration_applications.*');
@@ -51,7 +59,7 @@ class RegistrationAppController extends Controller
             ->addColumn('user_group_name', fn ($row) => $row->userGroup?->name ?? '-')
             ->addColumn('wfa_staff', fn ($row) => $row->guestSession?->wfa_owner_name ?? '-')
             ->addColumn('passcode_used_at', fn ($row) => $row->guestSession?->unlocked_at?->setTimezone('Asia/Kolkata')->format('d M Y H:i') ?? '-')
-            ->addColumn('action', fn ($row) => '<button type="button" class="btn btn-success btn-sm whatsapp-share" data-url="' . route('admin.registration-app.whatsapp-share', $row) . '" data-mobile="' . e($row->mobile) . '" title="Open WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>')
+            ->addColumn('action', fn ($row) => '<button type="button" class="btn btn-success btn-sm whatsapp-share" data-url="' . route('admin.registration-app.whatsapp-share', $row) . '" data-mobile="' . e($row->mobile) . '" title="Open WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' . ($canDelete ? ' <button type="button" class="btn btn-danger btn-sm registration-delete" data-id="' . $row->id . '" data-url="' . route('admin.registration-app.destroy', $row) . '" title="Delete registration" aria-label="Delete registration"><i class="fa-solid fa-trash"></i></button>' : ''))
             ->editColumn('created_at', fn ($row) => optional($row->created_at)->format('d M Y H:i'))
             ->rawColumns(['select_row', 'action'])
             ->toJson();
@@ -95,6 +103,18 @@ class RegistrationAppController extends Controller
             'message' => 'Registration marked as shared on WhatsApp.',
             'shared_at' => $registrationApplication->whatsapp_shared_at?->toDateTimeString(),
         ]);
+    }
+
+    public function destroy(Request $request, RegistrationApplication $registrationApplication)
+    {
+        abort_unless((int) $request->user('admin')?->role_id === Role::PRIMARY_ROLE_ID, 403);
+
+        DB::transaction(function () use ($registrationApplication): void {
+            RegistrationGuestSession::where('registration_application_id', $registrationApplication->id)->delete();
+            $registrationApplication->delete();
+        });
+
+        return response()->json(['message' => 'Registration deleted successfully.']);
     }
 
     public function export()

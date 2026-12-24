@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FollowUpAdmin;
 use App\Models\FollowUpHr;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -40,7 +41,9 @@ class PortalController extends Controller
             throw ValidationException::withMessages(['distributor_id' => 'Invalid distributor ID or passcode.']);
         }
         RateLimiter::clear($key);
+        Auth::guard('follow_up_hr')->logout();
         Auth::guard('follow_up_admin')->login($admin);
+        $request->session()->forget('follow_up_hr_impersonator');
         $request->session()->regenerate();
         return redirect()->route('follow-up.hrs.index');
     }
@@ -48,9 +51,23 @@ class PortalController extends Controller
     public function logout(Request $request)
     {
         Auth::guard('follow_up_admin')->logout();
-        $request->session()->forget('follow_up_impersonator');
+        Auth::guard('follow_up_hr')->logout();
+        $request->session()->forget(['follow_up_impersonator', 'follow_up_hr_impersonator']);
         $request->session()->regenerate();
         return redirect()->route('follow-up.login');
+    }
+
+    public function returnToAdmin(Request $request)
+    {
+        abort_unless(Auth::guard('admin')->check()
+            && (int) $request->session()->get('follow_up_impersonator') === Auth::guard('admin')->id(), 403);
+
+        Auth::guard('follow_up_admin')->logout();
+        Auth::guard('follow_up_hr')->logout();
+        $request->session()->forget(['follow_up_impersonator', 'follow_up_hr_impersonator']);
+        $request->session()->regenerate();
+
+        return redirect()->route('admin.follow-up.admins.index');
     }
 
     public function index(Request $request)
@@ -63,7 +80,7 @@ class PortalController extends Controller
                 ->addColumn('user_name', fn (FollowUpHr $hr) => e($hr->user?->name ?? 'Deleted user'))
                 ->addColumn('distributor_id', fn (FollowUpHr $hr) => e($hr->user?->distributor_id ?? ''))
                 ->addColumn('passcode', fn (FollowUpHr $hr) => e($hr->passcode ?? 'Not set'))
-                ->addColumn('action', fn (FollowUpHr $hr) => '<div class="action-btns"><button class="btn-edit follow-up-hr-edit" type="button" data-id="'.$hr->id.'" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen-to-square"></i></button><button class="btn-delete follow-up-hr-delete" type="button" data-id="'.$hr->id.'" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button></div>')
+                ->addColumn('action', fn (FollowUpHr $hr) => '<div class="action-btns"><button class="btn-edit follow-up-hr-edit" type="button" data-id="'.$hr->id.'" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen-to-square"></i></button><button class="btn-delete follow-up-hr-delete" type="button" data-id="'.$hr->id.'" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button><form action="'.route('follow-up.hrs.enter', $hr).'" method="POST" class="d-inline"><input type="hidden" name="_token" value="'.csrf_token().'"><button class="btn btn-sm btn-success text-white" type="submit" title="Get In"><i class="fa-solid fa-right-to-bracket"></i> Get In</button></form></div>')
                 ->rawColumns(['action'])->toJson();
         }
         return view('follow-up.hrs');
@@ -73,10 +90,10 @@ class PortalController extends Controller
     {
         $term = trim((string) $request->input('q', ''));
         $admin = Auth::guard('follow_up_admin')->user();
-        $users = User::query()->where('upline_id', $admin->user_id)
-            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+        $users = $this->eligibleHrUsers($admin)
             ->when($term !== '', fn ($query) => $query->where(fn ($match) => $match
                 ->where('name', 'like', '%'.$term.'%')->orWhere('distributor_id', 'like', '%'.$term.'%')))
+            ->orderByRaw('CASE WHEN users.id = ? THEN 0 ELSE 1 END', [$admin->user_id])
             ->orderBy('name')->limit(20)->get(['id', 'name', 'distributor_id']);
         return response()->json(['results' => $users->map(fn (User $user) => [
             'id' => $user->id, 'text' => $user->name.' ('.$user->distributor_id.')',
@@ -125,6 +142,18 @@ class PortalController extends Controller
         return response()->json(['message' => 'HR deleted.']);
     }
 
+    public function enterHr(Request $request, FollowUpHr $hr)
+    {
+        $this->authorizeHr($hr);
+        abort_unless($hr->user()->exists(), 404);
+
+        Auth::guard('follow_up_hr')->login($hr);
+        $request->session()->regenerate();
+        $request->session()->put('follow_up_hr_impersonator', Auth::guard('follow_up_admin')->id());
+
+        return redirect()->route('follow-up.hr.check-now');
+    }
+
     private function authorizeHr(FollowUpHr $hr): void
     {
         abort_unless($hr->follow_up_admin_id === Auth::guard('follow_up_admin')->id(), 404);
@@ -136,10 +165,9 @@ class PortalController extends Controller
             'user_id' => ['required', 'integer'],
             'passcode' => ['required', 'string', 'max:255'],
         ]);
-        $user = User::query()->whereKey($data['user_id'])->where('upline_id', $admin->user_id)
-            ->whereNotNull('distributor_id')->where('distributor_id', '!=', '')->first();
+        $user = $this->eligibleHrUsers($admin)->whereKey($data['user_id'])->first();
         if (! $user) {
-            throw ValidationException::withMessages(['user_id' => 'Select a user directly under this admin.']);
+            throw ValidationException::withMessages(['user_id' => 'Select this admin or a direct TM/DM downline user.']);
         }
         if (FollowUpHr::query()->where('follow_up_admin_id', $admin->id)->where('user_id', $user->id)
             ->when($hr, fn ($query) => $query->whereKeyNot($hr->id))->exists()) {
@@ -150,6 +178,14 @@ class PortalController extends Controller
             throw ValidationException::withMessages(['passcode' => 'This passcode is already in use.']);
         }
         return $data;
+    }
+
+    private function eligibleHrUsers(FollowUpAdmin $admin): Builder
+    {
+        return User::query()->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+            ->where(fn (Builder $query) => $query->whereKey($admin->user_id)
+                ->orWhere(fn (Builder $downline) => $downline->where('upline_id', $admin->user_id)
+                    ->whereHas('skillLevel', fn (Builder $skill) => $skill->whereIn('code', ['TM', 'DM']))));
     }
 
     private function throwHrUniqueError(array $data, ?FollowUpHr $hr = null): never

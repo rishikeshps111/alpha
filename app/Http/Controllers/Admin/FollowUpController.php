@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FollowUpAdmin;
 use App\Models\FollowUpFile;
 use App\Models\FollowUpPasscode;
+use App\Models\SkillLevel;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -34,6 +35,7 @@ class FollowUpController extends Controller
     {
         $term = trim((string) $request->input('q', ''));
         $users = User::query()->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+            ->whereHas('skillLevel', fn ($query) => $query->where('code', 'DM'))
             ->when($term !== '', fn ($query) => $query->where(fn ($matches) => $matches
                 ->where('name', 'like', '%'.$term.'%')->orWhere('distributor_id', 'like', '%'.$term.'%')))
             ->orderBy('name')->limit(20)->get(['id', 'name', 'distributor_id']);
@@ -153,7 +155,8 @@ class FollowUpController extends Controller
     private function adminData(Request $request, ?FollowUpAdmin $admin = null): array
     {
         $data = $request->validate([
-            'user_id' => ['required', 'integer', Rule::exists('users', 'id')->whereNotNull('distributor_id')->where('distributor_id', '!=', ''), Rule::unique('follow_up_admins', 'user_id')->ignore($admin?->id)],
+            'user_id' => ['required', 'integer', Rule::exists('users', 'id')->whereNotNull('distributor_id')->where('distributor_id', '!=', '')
+                ->where(fn ($query) => $query->whereIn('skill_level_id', SkillLevel::query()->where('code', 'DM')->select('id'))), Rule::unique('follow_up_admins', 'user_id')->ignore($admin?->id)],
             'passcode' => ['required', 'string', 'max:255'],
         ]);
         if (FollowUpAdmin::query()->where('passcode_hash', FollowUpAdmin::passcodeHash($data['passcode']))

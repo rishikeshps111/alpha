@@ -9,16 +9,18 @@
             isolation: isolate;
             overflow: hidden;
             width: 100%;
-            min-height: 102px;
-            padding: 18px;
-            border: 1px solid #e7edf6;
-            border-radius: 13px;
-            background: #fff;
+            min-height: 190px;
+            padding: 26px;
+            border: 0;
+            border-radius: 28px;
+            background: linear-gradient(115deg, #101d38 0%, #193577 58%, #2446a9 100%);
             text-align: left;
-            box-shadow: 0 3px 12px #0002;
+            box-shadow: 0 16px 30px #18367524;
             display: flex;
             align-items: center;
-            gap: 16px;
+            gap: 20px;
+            transition: transform .2s ease, box-shadow .2s ease;
+            cursor: pointer;
         }
 
         .team-pv-card::before,
@@ -27,26 +29,32 @@
             position: absolute;
             z-index: 0;
             border-radius: 50%;
-            background: #f2f6ff;
+            background: #b5caff1a;
+            pointer-events: none;
         }
 
         .team-pv-card::before {
-            width: 98px;
-            height: 98px;
-            top: -53px;
-            right: -24px;
+            width: 210px;
+            height: 210px;
+            top: -70px;
+            right: -75px;
         }
 
         .team-pv-card::after {
-            width: 77px;
-            height: 77px;
-            bottom: -56px;
-            right: 20px;
+            width: 120px;
+            height: 120px;
+            bottom: -45px;
+            right: 10px;
         }
 
         .team-pv-card:hover {
-            box-shadow: 0 6px 18px #0003;
-            transform: translateY(-1px);
+            box-shadow: 0 20px 36px #18367538;
+            transform: translateY(-3px);
+        }
+
+        .team-pv-card:focus-visible {
+            outline: 3px solid #86a8ff;
+            outline-offset: 3px;
         }
 
         .team-pv-icon {
@@ -54,17 +62,17 @@
             z-index: 1;
             display: grid;
             place-items: center;
-            flex: 0 0 50px;
-            width: 50px;
-            height: 50px;
-            border: 1px solid #d7e8ff;
-            border-radius: 13px;
-            background: #edf5ff;
-            color: #2363eb;
+            flex: 0 0 80px;
+            width: 80px;
+            height: 80px;
+            border: 0;
+            border-radius: 22px;
+            background: #ffffff2b;
+            color: #fff;
         }
 
         .team-pv-icon i {
-            font-size: 21px;
+            font-size: 38px;
         }
 
         .team-pv-details {
@@ -75,23 +83,33 @@
 
         .team-pv-card h3 {
             margin: 0 0 6px;
-            color: #17365b;
-            font-size: 18px;
+            color: #fff;
+            font-size: 25px;
             font-weight: 700;
         }
 
         .team-pv-card p {
             margin: 0;
-            color: #a4adbf;
-            font-size: 18px;
+            color: #f1f5ff;
+            font-size: 17px;
             font-weight: 600;
         }
 
         .team-pv-card p strong {
             margin-left: 4px;
-            color: #2454df;
-            font-size: 23px;
+            color: #fff;
+            font-size: 20px;
             font-weight: 800;
+        }
+
+        .team-pv-card .team-pv-month { margin-top: 5px; font-size: 14px; }
+        .team-pv-card .team-pv-month strong { font-size: 16px; }
+
+        @media (max-width: 575px) {
+            .team-pv-card { min-height: 150px; padding: 20px; border-radius: 24px; gap: 16px; }
+            .team-pv-icon { flex-basis: 64px; width: 64px; height: 64px; border-radius: 18px; }
+            .team-pv-icon i { font-size: 30px; }
+            .team-pv-card h3 { font-size: 21px; }
         }
 
     #pvYear + .select2-container, #pvMonth + .select2-container { width: 100% !important; }
@@ -155,7 +173,7 @@
         }
 
         #pvRows td:first-child {
-            min-width: 240px;
+            min-width: 280px;
         }
 
         #pvRows td:nth-last-child(2) {
@@ -211,8 +229,8 @@
             font-size: 16px;
         }
 
-        #pvRows .pv-days {
-            min-width: 220px;
+        #pvRows .pv-date {
+            min-width: 260px;
             background: #fff;
             cursor: pointer;
         }
@@ -430,9 +448,15 @@
                     sum + Math.round((Number(input.value) || 0) * 100), 0);
                 document.getElementById('pvTotal').textContent = (cents / 100).toFixed(2);
             }
+            function defaultEndDate(start) {
+                const daysInNextMonth = new Date(start.getFullYear(), start.getMonth() + 2, 0).getDate();
+                const end = new Date(start.getFullYear(), start.getMonth() + 1, Math.min(start.getDate(), daysInNextMonth));
+                end.setDate(end.getDate() - 1);
+                return end;
+            }
             function addRow(selected = null) {
                 const row = document.createElement('tr');
-                row.innerHTML = '<td><input type="text" class="form-control pv-days" placeholder="Select date range" readonly>' +
+                row.innerHTML = '<td><input type="text" class="form-control pv-date" placeholder="Select date range" aria-label="Date range" readonly>' +
                     '<input type="hidden" class="pv-start"><input type="hidden" class="pv-end"></td>' +
                     '<td><select class="form-select pv-user" required><option value="">Select Name</option></select></td>' +
                     '<td><input type="text" class="form-control pv-distributor" disabled></td>' +
@@ -440,16 +464,24 @@
                     '<td class="pv-contact"><span class="pv-contact-links"></span></td>' +
                     '<td><button type="button" class="btn btn-sm btn-danger remove-pv-row" aria-label="Remove row"><i class="fa-solid fa-trash"></i></button></td>';
                 rows.append(row);
-                const days = row.querySelector('.pv-days');
-                const picker = flatpickr(days, {
+                const dateInput = row.querySelector('.pv-date');
+                const picker = flatpickr(dateInput, {
                     mode: 'range', dateFormat: 'd-m-Y', allowInput: false, disableMobile: true,
                     onChange: (dates, value, instance) => {
-                        row.querySelector('.pv-start').value = dates[0] ? instance.formatDate(dates[0], 'Y-m-d') : '';
-                        row.querySelector('.pv-end').value = dates.length === 2 ? instance.formatDate(dates[1], 'Y-m-d') : '';
-                    }
+                        const start = dates[0];
+                        const end = dates[1] || (start ? defaultEndDate(start) : null);
+                        row.querySelector('.pv-start').value = start ? instance.formatDate(start, 'Y-m-d') : '';
+                        row.querySelector('.pv-end').value = end ? instance.formatDate(end, 'Y-m-d') : '';
+                        if (start && !dates[1]) {
+                            dateInput.value = instance.formatDate(start, 'd-m-Y') + ' to ' + instance.formatDate(end, 'd-m-Y');
+                        }
+                    },
+                    onClose: (dates, value, instance) => {
+                        if (dates.length === 1) instance.setDate([dates[0], defaultEndDate(dates[0])], false);
+                    },
                 });
                 if (selected?.start_date && selected?.end_date) {
-                    picker.setDate([selected.start_date, selected.end_date], true, 'Y-m-d');
+                    picker.setDate([selected.start_date, selected.end_date], false, 'Y-m-d');
                     row.querySelector('.pv-start').value = selected.start_date;
                     row.querySelector('.pv-end').value = selected.end_date;
                 }
@@ -486,13 +518,13 @@
                 line.querySelectorAll('option[data-existing]').forEach(option => option.remove());
                 $(line).val('').trigger('change.select2');
                 $(rows).find('.pv-user').each(function () { $(this).select2('destroy'); });
-                rows.querySelectorAll('.pv-days').forEach(input => input._flatpickr?.destroy());
+                rows.querySelectorAll('.pv-date').forEach(input => input._flatpickr?.destroy());
                 rows.replaceChildren();
                 addRow();
             }
             function replaceRows(items) {
                 $(rows).find('.pv-user').each(function () { $(this).select2('destroy'); });
-                rows.querySelectorAll('.pv-days').forEach(input => input._flatpickr?.destroy());
+                rows.querySelectorAll('.pv-date').forEach(input => input._flatpickr?.destroy());
                 rows.replaceChildren();
                 items.forEach(addRow);
                 total();
@@ -575,7 +607,7 @@
                 }
                 if (rowElements.some(row => !row.querySelector('.pv-start').value || !row.querySelector('.pv-end').value)) {
                     event.preventDefault();
-                    Swal.fire({ title: 'Error', text: 'Select a Days range for every row.', icon: 'error' });
+                    Swal.fire({ title: 'Error', text: 'Select a start and end date for every row.', icon: 'error' });
                     return;
                 }
                 rowElements.forEach((row, index) => {

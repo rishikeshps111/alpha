@@ -171,13 +171,13 @@
     <div class="col-lg-12 mb-3">
         <div class="main-table-container check-now-panel">
             <div class="check-now-scroll" id="checkNowScroll">
-                <table id="checkNowTable" aria-label="Completed program days">
+                <table id="checkNowTable" aria-label="Latest completed program day per person">
                     <thead>
                         <tr>
                             <th>Name</th>
-                            <th>Day</th>
+                            <th>Current Day</th>
                             <th>Gap</th>
-                            <th>Mark</th>
+                            <th>Latest Mark</th>
                             <th>Call</th>
                         </tr>
                     </thead>

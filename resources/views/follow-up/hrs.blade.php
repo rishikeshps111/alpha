@@ -89,6 +89,9 @@
         <div class="topbar">
             <h5 class="mb-0">Manage HR</h5>
             <div class="top-right-end"><span>{{ Auth::guard('follow_up_admin')->user()->user?->name }}</span>
+                @if(Auth::guard('admin')->check() && (int) session('follow_up_impersonator') === Auth::guard('admin')->id())
+                    <form action="{{ route('follow-up.back-to-admin') }}" method="POST">@csrf<button class="btn btn-outline-primary btn-sm" type="submit"><i class="fa-solid fa-arrow-left me-1"></i>Back to Super Admin</button></form>
+                @endif
                 <form action="{{ route('follow-up.logout') }}" method="POST">@csrf<button class="btn btn-danger btn-sm"
                         type="submit"><i class="fa-solid fa-right-from-bracket me-1"></i>Logout</button></form>
             </div>
@@ -146,7 +149,7 @@
     <script>
         $(function () {
             const base = @json(route('follow-up.hrs.index')), usersUrl = @json(route('follow-up.hrs.users')), csrf = @json(csrf_token()), user = $('#followUpHrUser');
-            user.select2({ width: '100%', placeholder: 'Search direct downline by name or Distributor ID', allowClear: true, ajax: { url: usersUrl, dataType: 'json', delay: 250, data: p => ({ q: p.term || '' }), processResults: d => d } });
+            user.select2({ width: '100%', placeholder: 'Search yourself or direct TM/DM downline', allowClear: true, ajax: { url: usersUrl, dataType: 'json', delay: 250, data: p => ({ q: p.term || '' }), processResults: d => d } });
             user.on('select2:select', e => $('#followUpHrDistributor').val(e.params.data.distributor_id || ''));
             user.on('select2:clear', () => $('#followUpHrDistributor').val(''));
             $('#followUpHrsTable').on('xhr.dt', function (e, s, json) { if (!json) return; const n = Number(json.recordsTotal) || 0; $('#followUpHrCount').text(n + ' ' + (n === 1 ? 'HR' : 'HRs')); });

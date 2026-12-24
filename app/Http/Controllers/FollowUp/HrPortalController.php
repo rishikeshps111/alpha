@@ -42,6 +42,7 @@ class HrPortalController extends Controller
         }
         RateLimiter::clear($key);
         Auth::guard('follow_up_hr')->login($hr);
+        $request->session()->forget('follow_up_hr_impersonator');
         $request->session()->regenerate();
 
         return redirect()->route('follow-up.hr.check-now');
@@ -50,9 +51,24 @@ class HrPortalController extends Controller
     public function logout(Request $request)
     {
         Auth::guard('follow_up_hr')->logout();
+        $request->session()->forget('follow_up_hr_impersonator');
         $request->session()->regenerate();
 
         return redirect()->route('follow-up.hr.login');
+    }
+
+    public function returnToAdmin(Request $request)
+    {
+        $hr = Auth::guard('follow_up_hr')->user();
+        $admin = Auth::guard('follow_up_admin')->user();
+        abort_unless($admin && $hr->follow_up_admin_id === $admin->id
+            && (int) $request->session()->get('follow_up_hr_impersonator') === $admin->id, 403);
+
+        Auth::guard('follow_up_hr')->logout();
+        $request->session()->forget('follow_up_hr_impersonator');
+        $request->session()->regenerate();
+
+        return redirect()->route('follow-up.hrs.index');
     }
 
     public function checkNow(Request $request)
@@ -60,6 +76,10 @@ class HrPortalController extends Controller
         $completions = FollowUpProgramCompletion::query()->with(['enrollment.assignment.user', 'enrollment.completions'])
             ->whereHas('enrollment.assignment', fn ($query) => $query
                 ->where('follow_up_hr_id', Auth::guard('follow_up_hr')->id()))
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')
+                ->from('follow_up_program_completions as later_completion')
+                ->whereColumn('later_completion.follow_up_program_enrollment_id', 'follow_up_program_completions.follow_up_program_enrollment_id')
+                ->whereColumn('later_completion.day', '>', 'follow_up_program_completions.day'))
             ->orderByDesc('created_at')->orderByDesc('id')->cursorPaginate(20);
         $rows = $completions->getCollection()->map(function (FollowUpProgramCompletion $completion): array {
             $previous = $completion->day > 1
